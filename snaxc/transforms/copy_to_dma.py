@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import cast
 
 from xdsl.context import Context
-from xdsl.dialects.arith import ConstantOp, DivUIOp, MuliOp
+from xdsl.dialects.arith import AddiOp, ConstantOp, DivUIOp, MuliOp
 from xdsl.dialects.builtin import (
     DYNAMIC_INDEX,
     FixedBitwidthType,
@@ -161,10 +161,14 @@ class CopyToDmaPattern(RewritePattern):
             dim_op = DimOp.from_source_and_index(op.source, const_op.result)
             total_size_op = MuliOp(total_size_op.result, dim_op.result, IndexType())
             rewriter.insert_op((const_op, dim_op, total_size_op), InsertPoint.before(op))
-        # Divide this by the size of the streamer to find the required temporal stride:
-        const_op = ConstantOp.from_int_and_width(dma.tcdm.full_width, IndexType())
-        total_size_op = DivUIOp(total_size_op.result, const_op.result, IndexType())
-        rewriter.insert_op((const_op, total_size_op), InsertPoint.before(op))
+        # Divide by the streamer width to get the temporal bound, rounding up: a
+        # transfer smaller than one full streamer width must still move 1 unit, not 0.
+        # ceil(a/b) = (a + b - 1) / b.
+        width_op = ConstantOp.from_int_and_width(dma.tcdm.full_width, IndexType())
+        bias_op = ConstantOp.from_int_and_width(dma.tcdm.full_width - 1, IndexType())
+        num_op = AddiOp(total_size_op.result, bias_op.result, IndexType())
+        total_size_op = DivUIOp(num_op.result, width_op.result, IndexType())
+        rewriter.insert_op((width_op, bias_op, num_op, total_size_op), InsertPoint.before(op))
         # Create simple stride patterns:
         # Unused temporal dims get bound=0 (hardware skips them)
         tcdm_pattern = StridePattern(

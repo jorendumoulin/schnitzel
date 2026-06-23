@@ -35,10 +35,14 @@ def gemm(m: int = 16, n: int = 16, k: int = 16):
 
 
 if __name__ == "__main__":
-    # Get the name of the current Python script and replace its extension with .mlir
-    script_name = os.path.basename(__file__)
-    mlir_filename = os.path.splitext(script_name)[0] + ".mlir"
+    import argparse
 
-    # Generate IR and write it to the specified MLIR file
-    with open(mlir_filename, "w") as output_file:
-        output_file.write(str(gemm()))
+    p = argparse.ArgumentParser(description="Emit a linalg.quantized_matmul GEMM module.")
+    p.add_argument("--m", type=int, default=16)
+    p.add_argument("--k", type=int, default=16)
+    p.add_argument("--n", type=int, default=16)
+    p.add_argument("-o", "--output", default=os.path.splitext(os.path.basename(__file__))[0] + ".mlir")
+    args = p.parse_args()
+
+    with open(args.output, "w") as output_file:
+        output_file.write(str(gemm(m=args.m, n=args.n, k=args.k)))
