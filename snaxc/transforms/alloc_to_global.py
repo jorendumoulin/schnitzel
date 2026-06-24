@@ -64,6 +64,7 @@ class AllocToGlobal(RewritePattern):
             initial_value=builtin.DenseIntOrFPElementsAttr.from_list(
                 builtin.TensorType(memref_type.element_type, memref_type.get_shape()), [77]
             ),
+            alignment=op.alignment,
         )
         SymbolTable.insert_or_update(module_op, memref_global)
 
