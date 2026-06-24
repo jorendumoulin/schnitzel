@@ -126,7 +126,9 @@ class ConvertStreamToSnaxStreamPattern(RewritePattern):
                 return snax_stream.StridePattern(
                     upper_bounds=temporal_bounds[::-1] + [1] * (streamer.temporal_dim - len(temporal_bounds)),
                     temporal_strides=temporal_strides[::-1] + [0] * (streamer.temporal_dim - len(temporal_strides)),
-                    spatial_strides=spatial_strides,
+                    # Reverse spatial strides: snax_stream takes innermost->outermost instead
+                    # of the current outermost -> innermost
+                    spatial_strides=spatial_strides[::-1],
                 )
 
             snax_stride_patterns.append(create_stride_pattern(streamers[operand], stride_list))
