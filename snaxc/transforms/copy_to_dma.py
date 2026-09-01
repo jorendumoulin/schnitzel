@@ -48,6 +48,15 @@ def find_dma(system: System, source: StringAttr, dest: StringAttr) -> tuple[Dma,
     or None if no DMA engine is reachable from either memory.
     """
 
+    # The DMA has two ports: one addresses TCDM, the other AXI. A copy whose ends are in
+    # the *same* memory has no such split, and pretending otherwise programs the AXI port
+    # with a TCDM address -- which reads as a transfer that happened and data that did not
+    # move. A relayout inside L1 is exactly this case, and it is what a fused block wants
+    # when one accelerator writes a tiled layout another reads flat. Leave it for the
+    # scalar lowering, which is slow but correct.
+    if source == dest:
+        return None
+
     def get_dma_acc(mem: StringAttr) -> Dma | None:
         memory = system.find_mem(mem)
         cluster = memory.parent
