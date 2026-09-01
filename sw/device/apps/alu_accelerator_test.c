@@ -134,14 +134,15 @@ int main() {
 
     // ALU operation: 0 = addition
     write_csr(0x90E, 0);
+    write_csr(0x90F, 0);   // Shift: unused by add
     // Mode: 0 = normal (C = A + B)
-    write_csr(0x90F, 0);
+    write_csr(0x910, 0);
     // Spatial dim mask: bit 0 enables dim 0 (all 4 lanes active)
-    write_csr(0x910, 0x1);
+    write_csr(0x911, 0x1);
 
     // Start and wait
-    write_csr(0x911, 0x1);
-    read_csr(0x911);
+    write_csr(0x912, 0x1);
+    read_csr(0x912);
     verbose_printf("ALU: Done.\n");
   }
   cluster_sync();
