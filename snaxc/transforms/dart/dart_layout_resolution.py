@@ -16,9 +16,10 @@ from xdsl.pattern_rewriter import (
 
 from snaxc.dialects import dart
 from snaxc.hw.acc_context import AccContext
-from snaxc.hw.accelerators.tensorcore import TensorCore
+from snaxc.hw.templated_accelerator import TemplatedAccelerator
 from snaxc.ir.dart.access_pattern import Schedule, SchedulePattern
 from snaxc.ir.dart.affine_transform import AffineTransform
+from snaxc.hw.accelerators.alu_ops import carry
 
 
 @dataclass
@@ -38,7 +39,7 @@ class LayoutResolution(RewritePattern):
 
         assert op.accelerator is not None
         accelerator = self.ctx.system.find_accelerator(op.accelerator)
-        assert isinstance(accelerator, TensorCore)
+        assert isinstance(accelerator, TemplatedAccelerator)
 
         schedule = accelerator.transform_schedule(schedule)
 
@@ -98,6 +99,7 @@ class LayoutResolution(RewritePattern):
             op.accelerator,
             op.result_types,
         )
+        carry(op, access_pattern_op)
         rewriter.replace_op(op, [*new_inputs, *new_outputs, access_pattern_op], access_pattern_op.results)
 
 

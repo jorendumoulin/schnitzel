@@ -20,7 +20,8 @@ from xdsl.utils.hints import isa
 
 from snaxc.dialects import dart
 from snaxc.hw import AccContext
-from snaxc.hw.accelerators.tensorcore import TensorCore
+from snaxc.hw.accelerators.alu_ops import carry
+from snaxc.hw.templated_accelerator import TemplatedAccelerator
 from snaxc.ir.dart.access_pattern import Schedule, SchedulePattern
 from snaxc.ir.dart.scheduler import (
     is_memory_flexible_enough,
@@ -44,9 +45,9 @@ class AutoflowScheduler(RewritePattern):
     def match_and_rewrite(self, op: dart.OperationOp, rewriter: PatternRewriter):
         assert op.accelerator is not None
         accelerator = self.ctx.system.find_accelerator(op.accelerator)
-        # Only TensorCore exposes `get_template`; other accelerators have no
-        # template here.
-        if not isinstance(accelerator, TensorCore):
+        # A schedulable accelerator is one that declares its access-pattern template.
+        # Anything else (the DMA, say) has no template and is not scheduled here.
+        if not isinstance(accelerator, TemplatedAccelerator):
             return
         template = accelerator.get_template(op)
 
@@ -90,6 +91,7 @@ class AutoflowScheduler(RewritePattern):
             op.result_types,
         )
 
+        carry(op, schedule_op)
         rewriter.replace_op(op, schedule_op)
 
 
