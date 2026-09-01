@@ -36,6 +36,8 @@ from snaxc.transforms.frontend.frontend_transform import FrontendTransformPass
 from snaxc.transforms.frontend.preprocess_mlir import PreprocessPass
 from snaxc.transforms.insert_sync_barrier import InsertSyncBarrier
 from snaxc.transforms.memref_to_snax import MemrefToSNAX
+from snaxc.transforms.dispatch_linalg_alu import DispatchLinalgAlu
+from snaxc.transforms.dispatch_linalg_tensorcore import DispatchLinalgTensorCore
 from snaxc.transforms.pipeline.construct_pipeline import ConstructPipelinePass
 from snaxc.transforms.pipeline.pipeline_canonicalize_for import PipelineCanonicalizeFor
 from snaxc.transforms.pipeline.pipeline_duplicate_buffers import PipelineDuplicateBuffersPass
@@ -201,6 +203,11 @@ class SNAXCMain(CommandLineTool):
         # bufferization gives every operand a memref and downstream passes
         # don't need a scalar branch.
         pass_pipeline.append(PromoteLinalgScalarsPass())
+        # Dispatch matmul generics to the TensorCore (no-op if none configured) so they
+        # stream onto the accelerator instead of falling through to a RISC-V software loop.
+        pass_pipeline.append(DispatchLinalgTensorCore())
+        # ...and elementwise generics carrying an `alu_op` selector to the vector unit.
+        pass_pipeline.append(DispatchLinalgAlu())
         pass_pipeline.append(ConvertLinalgToDart())
         if not self.args.no_frontend:
             pass_pipeline.append(SnaxBufferize())

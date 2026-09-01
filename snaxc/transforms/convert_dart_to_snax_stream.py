@@ -18,11 +18,12 @@ from xdsl.utils.hints import isa
 from snaxc.dialects import dart, snax_stream
 from snaxc.dialects.accfg import SetupOp
 from snaxc.hw import AccContext
-from snaxc.hw.accelerators.tensorcore import TensorCore
+from snaxc.hw.templated_accelerator import TemplatedAccelerator
 from snaxc.hw.streamers.streamers import Streamer
 from snaxc.ir.dart.affine_transform import AffineTransform
 from snaxc.ir.tsl.stride import Stride
 from snaxc.ir.tsl.tiled_stride import TiledStride
+from snaxc.hw.accelerators.alu_ops import carry
 
 
 @dataclass
@@ -39,7 +40,7 @@ class ConvertStreamToSnaxStreamPattern(RewritePattern):
     def match_and_rewrite(self, op: dart.AccessPatternOp, rewriter: PatternRewriter):
         assert op.accelerator
         accelerator = self.ctx.system.find_accelerator(op.accelerator)
-        assert isinstance(accelerator, TensorCore)
+        assert isinstance(accelerator, TemplatedAccelerator)
         template = accelerator.get_template(op)
         streamers = accelerator.streamers
 
@@ -155,6 +156,7 @@ class ConvertStreamToSnaxStreamPattern(RewritePattern):
             accelerator=op.accelerator.data,
             body=new_body,
         )
+        carry(op, new_op)
 
         rewriter.replace_op(op, new_op, new_op.results)
 

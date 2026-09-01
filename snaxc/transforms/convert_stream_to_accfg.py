@@ -16,7 +16,7 @@ from snaxc.dialects import snax_stream
 from snaxc.dialects.accfg import AwaitOp, LaunchOp, SetupOp
 from snaxc.hw import AccContext
 from snaxc.hw.accelerators.dma import Dma
-from snaxc.hw.accelerators.tensorcore import TensorCore
+from snaxc.hw.templated_accelerator import TemplatedAccelerator
 
 
 @dataclass
@@ -27,13 +27,21 @@ class ConvertStreamToAccfgPattern(RewritePattern):
     def match_and_rewrite(self, op: snax_stream.StreamingRegionOp, rewriter: PatternRewriter):
         dynamic_operands = [x for x in op.dynamic_operands]
         accelerator = self.ctx.system.find_accelerator(op.accelerator)
-        if not isinstance(accelerator, Dma | TensorCore):
+        if not isinstance(accelerator, Dma | TemplatedAccelerator):
             return
         setup_vals: dict[str, SSAValue | Operation] = {}
         ops_to_add: list[Operation] = []
-        for operand, pattern, streamer in zip(
-            (*op.inputs, *op.outputs), op.stride_patterns.data, accelerator.streamers
-        ):
+        operands = (*op.inputs, *op.outputs)
+        patterns = op.stride_patterns.data
+        # Which operand configures which streamer. Not always positional: an accelerator
+        # may have more streamer ports than the operation has operands.
+        order = accelerator.streamer_operand_order(len(operands))
+        assert len(order) == len(tuple(accelerator.streamers)), (
+            f"{accelerator.name} maps {len(order)} operands onto "
+            f"{len(tuple(accelerator.streamers))} streamers"
+        )
+        for index, streamer in zip(order, accelerator.streamers, strict=True):
+            operand, pattern = operands[index], patterns[index]
             # address:
             setup_vals[streamer.addr_params()] = operand
 
@@ -56,6 +64,13 @@ class ConvertStreamToAccfgPattern(RewritePattern):
             # spatial strides
             for ss, ss_param in zip(reversed(pattern.spatial_strides.data), streamer.ss_params(), strict=True):
                 add_setup_op(ss.data, ss_param)
+
+        # Non-streamer configuration: a fixed-function unit also has to be told which
+        # operation to perform. Asked of the accelerator so this pass stays agnostic.
+        for param, value in accelerator.extra_setup_values(op):
+            val_op = ConstantOp.from_int_and_width(value, 32)
+            ops_to_add.append(val_op)
+            setup_vals[param] = val_op
 
         # get all remaining ops from streaming op body
         body_ops = [o for o in op.body.block.ops]

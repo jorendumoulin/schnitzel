@@ -7,13 +7,13 @@ from xdsl.ir import Operation
 from xdsl.ir.affine import AffineDimExpr, AffineMap
 
 from snaxc.hw.streamers.streamers import Streamer
-from snaxc.hw.system import Accelerator
+from snaxc.hw.templated_accelerator import TemplatedAccelerator
 from snaxc.ir.dart.access_pattern import Schedule, SchedulePattern, Template, TemplatePattern
 from snaxc.ir.dart.affine_transform import AffineTransform
 
 
 @dataclass
-class TensorCore(Accelerator):
+class TensorCore(TemplatedAccelerator):
     """
     Accelerator interface class for the ALU.
     """
