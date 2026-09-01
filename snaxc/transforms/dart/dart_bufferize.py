@@ -14,6 +14,7 @@ from xdsl.pattern_rewriter import (
 )
 
 from snaxc.dialects import dart
+from snaxc.hw.accelerators.alu_ops import carry
 
 
 @dataclass
@@ -66,6 +67,7 @@ class BufferizeStreamingRegion(RewritePattern):
             body=rewriter.move_region_contents_to_new_regions(op.body),
             accelerator=op.accelerator,
         )
+        carry(op, new_op)
 
         # for every output, create a bufferization.to_tensor op
         memref_to_tensors: dict[SSAValue, Operation] = {}
