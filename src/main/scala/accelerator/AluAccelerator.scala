@@ -10,9 +10,11 @@ import config.AcceleratorConfig
 
 // ALU Accelerator: streamer <-> datapath <-> streamer
 // Supports normal mode (C = f(A, B)) and readWrite mode (C = f(A, C_old)) for reductions
-class AluAccelerator(addrWidth: Int, dataWidth: Int) extends Module {
+class AluAccelerator(addrWidth: Int, dataWidth: Int, lanes: Int = 4) extends Module {
 
-  val parallelUnroll = 4 // Hardcode spatial unrolling
+  // Lane count is a constructor parameter so EmitVerilog can emit a wider or narrower
+  // vector unit for the hardware sweep (goal 31), the same way TensorCore takes M,N,K.
+  val parallelUnroll = lanes
   val numPorts = parallelUnroll
 
   // warning: using this to reinterpret the vec of values, results in the
@@ -23,10 +25,11 @@ class AluAccelerator(addrWidth: Int, dataWidth: Int) extends Module {
     val bStreamerConfig = new AffineAguConfig(1, Seq(parallelUnroll))
     val cStreamerConfig = new AffineAguConfig(2, Seq(parallelUnroll)) // 2 temporal dims for reduction
     val select = UInt(32.W)
+    val shift = UInt(32.W) // fractional bits for the fixed-point ops (silu, mulShift)
     val mode = UInt(32.W) // 0 = normal (C writes only), 1 = readWrite (reduction/in-place)
     val spatialDimMask = UInt(32.W) // bit 0 enables spatial dim 0 on all three streamers
     def numRegs =
-      aStreamerConfig.numRegs + bStreamerConfig.numRegs + cStreamerConfig.numRegs + 3
+      aStreamerConfig.numRegs + bStreamerConfig.numRegs + cStreamerConfig.numRegs + 4
   }
 
   val io = IO(new Bundle {
@@ -42,8 +45,11 @@ class AluAccelerator(addrWidth: Int, dataWidth: Int) extends Module {
   dontTouch(csrVals)
 
   val aluArray = Module(new AluArray(parallelUnroll, dataWidth))
-  val truncated_sel = csrVals.select.asTypeOf(UInt(2.W))
+  val truncated_sel = csrVals.select.asTypeOf(UInt(datapath.AluOp.width.W))
   aluArray.io.sel := truncated_sel
+  aluArray.io.shift := csrVals.shift.asTypeOf(UInt(6.W))
+  // A unary op reads no B operand, so its streamer must stay parked.
+  val unaryOp = truncated_sel === datapath.AluOp.silu.U || truncated_sel === datapath.AluOp.shiftRound.U
 
   val readWriteMode = csrVals.mode(0)
 
@@ -65,7 +71,7 @@ class AluAccelerator(addrWidth: Int, dataWidth: Int) extends Module {
   val bStreamer = Module(new Streamer(csrVals.bStreamerConfig, queueDepth, dataWidth));
   bStreamer.io.tcdmReqs <> io.bData
   bStreamer.io.config := csrVals.bStreamerConfig
-  bStreamer.io.start := csrItf.io.start && !readWriteMode
+  bStreamer.io.start := csrItf.io.start && !readWriteMode && !unaryOp
   bStreamer.io.writeData := DontCare
   bStreamer.io.spatialDimMask := VecInit(Seq(csrVals.spatialDimMask(0)))
   bStreamer.io.start := csrItf.io.start
@@ -81,8 +87,9 @@ class AluAccelerator(addrWidth: Int, dataWidth: Int) extends Module {
   cStreamer.io.spatialDimMask := VecInit(Seq(csrVals.spatialDimMask(0)))
   cStreamer.io.start := csrItf.io.start
 
-  // C streamer direction depends on mode
-  when(readWriteMode) {
+  // C streamer direction depends on mode. A unary op still only writes its result,
+  // so it takes the plain write direction.
+  when(readWriteMode && !unaryOp) {
     cStreamer.io.dir := StreamerDir.readWrite
   }.otherwise {
     cStreamer.io.dir := StreamerDir.write
@@ -95,7 +102,13 @@ class AluAccelerator(addrWidth: Int, dataWidth: Int) extends Module {
 
   // ALU B_in: from B streamer (normal) or C streamer readData (readWrite)
   val cReadVec = cStreamer.io.readData.bits.asTypeOf(Vec(parallelUnroll, UInt(dataWidth.W)))
-  when(readWriteMode) {
+  when(unaryOp) {
+    // Unary: the array fires on A alone, both other read paths stay parked.
+    aluArray.io.B_in.valid := true.B
+    aluArray.io.B_in.bits := VecInit(Seq.fill(parallelUnroll)(0.U(dataWidth.W)))
+    bStreamer.io.readData.ready := false.B
+    cStreamer.io.readData.ready := false.B
+  }.elsewhen(readWriteMode) {
     aluArray.io.B_in.valid := cStreamer.io.readData.valid
     aluArray.io.B_in.bits := cReadVec
     cStreamer.io.readData.ready := aluArray.io.B_in.ready
@@ -109,12 +122,23 @@ class AluAccelerator(addrWidth: Int, dataWidth: Int) extends Module {
 
   csrItf.io.done := cStreamer.io.done
 
-  // In AluAccelerator.scala
-  def getConfig = AcceleratorConfig("alu", Map.empty)
+  /** TCDM ports, in the order the interconnect expects -- mirrors TensorCore.ports. */
+  def ports = io.aData ++ io.bData ++ io.cData
+
+  def getConfig = AcceleratorConfig(
+    "alu",
+    Map(
+      "lanes" -> ujson.Num(parallelUnroll),
+      "ops" -> ujson.Str("add,sub,mul,xor,silu,mulShift,shiftRound"),
+      "a" -> aStreamer.getConfig,
+      "b" -> bStreamer.getConfig,
+      "c" -> cStreamer.getConfig
+    )
+  )
   // def getConfig: AcceleratorWrapper = AluWrapper: AcceleratorWrapper
 }
 
 object AluAccelerator {
-  def apply(addrWidth: Int, dataWidth: Int): AluAccelerator =
-    Module(new AluAccelerator(addrWidth, dataWidth))
+  def apply(addrWidth: Int, dataWidth: Int, lanes: Int = 4): AluAccelerator =
+    Module(new AluAccelerator(addrWidth, dataWidth, lanes))
 }

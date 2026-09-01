@@ -107,11 +107,12 @@ int main() {
     write_csr(0x90D, 4);
 
     write_csr(0x90E, 0);   // ALU select: addition
-    write_csr(0x90F, 0);   // Mode: normal
-    write_csr(0x910, 0x0); // Spatial dim mask: bit 0 cleared — dim 0 collapsed
+    write_csr(0x90F, 0);   // Shift: unused by add
+    write_csr(0x910, 0);   // Mode: normal
+    write_csr(0x911, 0x0); // Spatial dim mask: bit 0 cleared — dim 0 collapsed
 
-    write_csr(0x911, 0x1);
-    read_csr(0x911);
+    write_csr(0x912, 0x1);
+    read_csr(0x912);
     verbose_printf("ALU: Done.\n");
   }
   cluster_sync();
