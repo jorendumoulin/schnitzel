@@ -64,7 +64,7 @@ class Alu(TemplatedAccelerator):
             csrs.extend(streamer.ss_params())
         # The scalar configuration the datapath needs, between the streamers and the launch
         # register -- see AluAccelerator.CsrVals.
-        csrs.extend(("select", "shift", "mode", "spatial_dim_mask"))
+        csrs.extend(("select", "shift", "mode", "spatial_dim_mask", "out_bytes"))
         csrs.append(self.launch_param())
         return {param: base + idx for idx, param in enumerate(csrs)}
 
@@ -72,6 +72,13 @@ class Alu(TemplatedAccelerator):
         return self.param_values()[self.launch_param()]
 
     # Dart Template For Scheduler
+    @property
+    def write_bytes(self) -> int:
+        """Bytes moved by one beat on every port -- what a streamer transfers at once."""
+        from math import prod
+
+        return prod(self.c.spatial_dims) * self.c.access_width
+
     def get_template(self, op: Operation) -> Template:
         """One lane per element, every operand indexed identically.
 
@@ -83,6 +90,50 @@ class Alu(TemplatedAccelerator):
         d0 = AffineDimExpr(0)
         pattern = AffineMap(1, 0, (d0,))
         return Template(TemplatePattern((self.lanes,), pattern) for _ in op.operands)
+
+    def set_stride_patterns(self, op: Any, patterns: Sequence[Any]) -> Sequence[Any]:
+        """Give a packed INT8 output the pattern the hardware actually wants.
+
+        The datapath packs the low byte of every lane, so on an 8-lane build four beats make
+        one write rather than one beat making one. The generic derivation counts beats of the
+        datapath, and for an element narrower than the datapath's own width it double-counts
+        the contiguous axis: once as the schedule's innermost dimension and again as the
+        ports and access width, which together already span a whole write.
+
+        A packed write is a walk over whole writes, so that is what this emits --
+        ``write_bytes`` per step, one step per write. The pattern is the one verified against
+        hand-programmed CSRs in ``tests/operators/vector`` with ``VEC_PACK=1``.
+
+        By this point the operands are bare pointers, so the element width comes from the
+        datapath operation recorded at dispatch rather than from a memref type.
+        """
+        from math import prod
+
+        from snaxc.dialects.snax_stream import StridePattern
+        from snaxc.hw.accelerators.alu_ops import REQUANT_I8, recorded
+
+        matched = recorded(op)
+        if matched is None or matched.select != REQUANT_I8:
+            return patterns
+
+        elements = prod(b.value.data for b in op.bounds.data)
+        per_write = self.write_bytes  # one byte per element when packed
+        if not patterns or elements % per_write:
+            return patterns
+
+        packed = StridePattern(
+            upper_bounds=[elements // per_write] + [1] * (self.c.temporal_dims - 1),
+            temporal_strides=[self.write_bytes] + [0] * (self.c.temporal_dims - 1),
+            spatial_strides=[self.c.access_width],
+        )
+        return [*patterns[:-1], packed]
+
+    @staticmethod
+    def _element_bytes(operand: Any) -> int:
+        """Bytes per element of an operand, defaulting to the datapath's own width."""
+        element_type = getattr(getattr(operand, "type", None), "element_type", None)
+        bitwidth = getattr(element_type, "bitwidth", None)
+        return max(1, (bitwidth or 32) // 8)
 
     def transform_schedule(self, sched: Schedule) -> Schedule:
         """Identity: an elementwise operand needs no reordering, unlike the tensor array's
@@ -105,7 +156,7 @@ class Alu(TemplatedAccelerator):
         read-modified: an in-place pass would race the read and write streamers against
         each other), and the spatial mask enables the single spatial dimension the unit has.
         """
-        from snaxc.hw.accelerators.alu_ops import recorded
+        from snaxc.hw.accelerators.alu_ops import REQUANT_I8, recorded
 
         matched = recorded(op)
         if matched is None:
@@ -114,9 +165,13 @@ class Alu(TemplatedAccelerator):
                 f"selector; dispatch-linalg-alu records one when it claims an op, so this "
                 f"means the attribute was dropped somewhere in the dart pipeline"
             )
+        # A requantise produces an INT8 operand, so the datapath packs the low byte of
+        # every lane and the streamer writes whole words of them. Everything else stays in
+        # the INT32 the datapath computes in.
         return (
             ("select", matched.select),
             ("shift", matched.shift),
             ("mode", 0),
             ("spatial_dim_mask", 1),
+            ("out_bytes", 1 if matched.select == REQUANT_I8 else 4),
         )

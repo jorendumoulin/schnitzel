@@ -148,6 +148,13 @@ class ConvertStreamToSnaxStreamPattern(RewritePattern):
         new_body = Region(Block(bops))
 
         # now create snax_streaming region op
+        # Accelerator-specific adjustment, after scheduling and layout resolution. The
+        # generic derivation describes one beat of the datapath; an accelerator that moves a
+        # different amount per streamer beat than it computes per cycle says so here.
+        adjust = getattr(accelerator, "set_stride_patterns", None)
+        if adjust is not None:
+            snax_stride_patterns = list(adjust(op, snax_stride_patterns))
+
         new_op = snax_stream.StreamingRegionOp(
             inputs=op.inputs,
             outputs=op.outputs,
