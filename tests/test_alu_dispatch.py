@@ -60,7 +60,9 @@ def test_csr_map_matches_the_rtl():
     assert pv["c_addr"] == 0x90C
     # The scalar configuration sits between the streamers and the launch register.
     assert (pv["select"], pv["shift"], pv["mode"], pv["spatial_dim_mask"]) == (0x912, 0x913, 0x914, 0x915)
-    assert pv["start"] == 0x916 == Alu.from_params(_params()).barrier_address()
+    # ...and the output width, which is what lets a requantise write packed INT8.
+    assert pv["out_bytes"] == 0x916
+    assert pv["start"] == 0x917 == Alu.from_params(_params()).barrier_address()
 
 
 def test_unary_pass_keeps_the_output_on_the_c_streamer():
@@ -138,3 +140,23 @@ def test_rejects_a_wrong_saturation_range():
 def test_rejects_a_reduction():
     """A body the datapath cannot do at all."""
     assert _match("      %y = arith.addi %x, %z : i32", False) is None
+
+
+def test_requantise_packs_its_output():
+    """A requantised operand is INT8 by construction. Packing it in the datapath is what
+    removes the scalar narrowing step afterwards -- and that step, running on a core that
+    cannot address a tiled layout, is what used to pin the buffer flat while the tensor
+    array wanted it tiled."""
+    from snaxc.hw.accelerators.alu_ops import AluOperation, record
+
+    class _Op:
+        name = "test"
+        attributes: dict = {}
+
+    alu = Alu.from_params(_params())
+    for select, shift, expected in ((REQUANT_I8, 3, 1), (SILU, 5, 4), (MUL, 0, 4)):
+        op = _Op()
+        op.attributes = {}
+        record(op, AluOperation(select, shift, unary=select in (REQUANT_I8, SILU)))
+        values = dict(alu.extra_setup_values(op))
+        assert values["out_bytes"] == expected, f"select {select}"

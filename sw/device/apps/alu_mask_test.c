@@ -110,9 +110,10 @@ int main() {
     write_csr(0x90F, 0);   // Shift: unused by add
     write_csr(0x910, 0);   // Mode: normal
     write_csr(0x911, 0x0); // Spatial dim mask: bit 0 cleared — dim 0 collapsed
+    write_csr(0x912, 4);   // Output bytes per element: 4 = INT32
 
-    write_csr(0x912, 0x1);
-    read_csr(0x912);
+    write_csr(0x913, 0x1);
+    read_csr(0x913);
     verbose_printf("ALU: Done.\n");
   }
   cluster_sync();

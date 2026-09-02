@@ -114,9 +114,10 @@ int main() {
     write_csr(0x90F, 0);   // Shift: unused by add
     write_csr(0x910, 1);   // Mode: readWrite (reduction)
     write_csr(0x911, 0x1); // Spatial dim mask: bit 0 enables dim 0
+    write_csr(0x912, 4);   // Output bytes per element: 4 = INT32
 
-    write_csr(0x912, 0x1); // Start
-    read_csr(0x912);       // Wait for completion
+    write_csr(0x913, 0x1); // Start
+    read_csr(0x913);       // Wait for completion
     verbose_printf("ALU reduction done.\n");
   }
   cluster_sync();
@@ -160,9 +161,10 @@ int main() {
     write_csr(0x90F, 0);   // Shift: unused by add
     write_csr(0x910, 1); // Mode: readWrite (but no reduction since stride != 0)
     write_csr(0x911, 0x1); // Spatial dim mask: bit 0 enables dim 0
+    write_csr(0x912, 4);   // Output bytes per element: 4 = INT32
 
-    write_csr(0x912, 0x1); // Start
-    read_csr(0x912);       // Wait for completion
+    write_csr(0x913, 0x1); // Start
+    read_csr(0x913);       // Wait for completion
     verbose_printf("ALU in-place readWrite done.\n");
   }
   cluster_sync();
