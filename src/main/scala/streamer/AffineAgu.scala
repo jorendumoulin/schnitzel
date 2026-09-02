@@ -44,6 +44,7 @@ class AffineAguConfig(val nTemporalDims: Int, val spatialDimSizes: Seq[Int], val
 
 class AguOutput(val addressWidth: Int, val numSpatialOutputs: Int) extends Bundle {
   val addrs = Vec(numSpatialOutputs, UInt(addressWidth.W))
+
   /** First / last beat of a run of consecutive beats on the same element (innermost loop only). */
   val isFirst = Bool()
   val isLast = Bool()
@@ -136,6 +137,8 @@ class AffineAgu(affineConfig: AffineAguConfig) extends Module {
   val isLast =
     // when innermost stride != 0, always get new element
     io.config.temporalStrides(0) =/= 0.U ||
+      // an unused innermost dim is a single access, so it is its own last one.
+      io.config.temporalBounds(0) <= 1.U ||
       // otherwise only access it the last time
       temporalCounters(0) === io.config.temporalBounds(0) - 1.U;
 

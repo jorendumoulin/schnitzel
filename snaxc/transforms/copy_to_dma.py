@@ -15,7 +15,6 @@ from xdsl.dialects.builtin import (
 from xdsl.dialects.memref import (
     CopyOp,
     DimOp,
-    ExtractAlignedPointerAsIndexOp,
 )
 from xdsl.ir import Block, Operation, Region, SSAValue
 from xdsl.parser import NoneAttr, StringAttr
@@ -39,6 +38,7 @@ from snaxc.hw.system import Cluster, System
 from snaxc.ir.tsl.stride import Stride
 from snaxc.ir.tsl.tiled_stride import TiledStride
 from snaxc.ir.tsl.tiled_strided_layout import TiledStridedLayout
+from snaxc.util.subviews import base_pointer
 
 
 def find_dma(system: System, source: StringAttr, dest: StringAttr) -> tuple[Dma, bool] | None:
@@ -107,9 +107,10 @@ class CopyToDmaPattern(RewritePattern):
             return
         dma, reverse_ops = result
 
-        # Extract source and destination pointers
-        source_ptr_op = ExtractAlignedPointerAsIndexOp.get(op.source)
-        dest_ptr_op = ExtractAlignedPointerAsIndexOp.get(op.destination)
+        # Extract source and destination pointers, past any subview offsets.
+        pointer_ops: list[Operation] = []
+        source_ptr_op = base_pointer(op.source, pointer_ops)
+        dest_ptr_op = base_pointer(op.destination, pointer_ops)
 
         # DMA hardware: streamer[0]=TCDM (local), streamer[1]=AXI (remote).
         # The dir flag controls transfer direction (0=AXI→TCDM, 1=TCDM→AXI).
@@ -148,15 +149,15 @@ class CopyToDmaPattern(RewritePattern):
         # Now create streaming region op:
         # inputs[0] → streamer[0] (TCDM), outputs[0] → streamer[1] (AXI)
         new_op = StreamingRegionOp(
-            inputs=[tcdm_ptr_op.aligned_pointer],
-            outputs=[axi_ptr_op.aligned_pointer],
+            inputs=[tcdm_ptr_op],
+            outputs=[axi_ptr_op],
             stride_patterns=(tcdm_pattern, axi_pattern),
             dynamic_operands=dynamic_operands,
             accelerator=dma.name,
             body=Region(Block([dir_val, dir_op])),
         )
 
-        rewriter.replace_op(op, (source_ptr_op, dest_ptr_op, new_op))  # both ptr ops needed for their SSA values
+        rewriter.replace_op(op, (*pointer_ops, new_op))
 
     def dynamic_1d_patterns(
         self, op: CopyOp, rewriter: PatternRewriter, dma: Dma, element_type: FixedBitwidthType

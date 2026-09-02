@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from xdsl.context import Context
-from xdsl.dialects import builtin, memref
+from xdsl.dialects import builtin
 from xdsl.dialects.builtin import AffineMapAttr, ArrayAttr, MemRefType
 from xdsl.ir import Operation
 from xdsl.ir.affine import AffineMap
@@ -17,6 +17,7 @@ from xdsl.pattern_rewriter import (
 from snaxc.dialects import dart
 from snaxc.hw.acc_context import AccContext
 from snaxc.hw.templated_accelerator import TemplatedAccelerator
+from snaxc.util.subviews import base_pointer
 from snaxc.ir.dart.access_pattern import Schedule, SchedulePattern
 from snaxc.ir.dart.affine_transform import AffineTransform
 from snaxc.hw.accelerators.alu_ops import carry
@@ -74,19 +75,22 @@ class LayoutResolution(RewritePattern):
             # Mapping from access to memory:
             access_mem_map: AffineMap = data_mem_map.compose(access_data_map)
 
-            # Make sure no symbols are used (not supported yet)
-            if access_mem_map.num_symbols != 0:
-                raise RuntimeError("Access patterns with symbols are not supported yet.")
+            # A subview's offset is a base-address shift, not part of the access pattern:
+            # bind the symbols to zero here and fold them into the pointer below.
+            symbols = (0,) * access_mem_map.num_symbols
+            origin = access_mem_map.eval([0] * access_mem_map.num_dims, symbols)[0]
 
             strides: list[int] = []
 
             for i in range(access_mem_map.num_dims):
-                strides.append(access_mem_map.eval(generate_one_list(access_mem_map.num_dims, i), ())[0])
+                point = generate_one_list(access_mem_map.num_dims, i)
+                strides.append(access_mem_map.eval(point, symbols)[0] - origin)
 
             access_patterns.append(AffineTransform(np.array([strides]), np.array([0])).to_affine_map())
 
-        new_inputs: list[Operation] = [memref.ExtractAlignedPointerAsIndexOp.get(input) for input in op.inputs]
-        new_outputs = [memref.ExtractAlignedPointerAsIndexOp.get(output) for output in op.outputs]
+        pointer_ops: list[Operation] = []
+        new_inputs = [base_pointer(input, pointer_ops) for input in op.inputs]
+        new_outputs = [base_pointer(output, pointer_ops) for output in op.outputs]
 
         new_patterns = ArrayAttr([AffineMapAttr(map) for map in access_patterns])
 
@@ -100,7 +104,7 @@ class LayoutResolution(RewritePattern):
             op.result_types,
         )
         carry(op, access_pattern_op)
-        rewriter.replace_op(op, [*new_inputs, *new_outputs, access_pattern_op], access_pattern_op.results)
+        rewriter.replace_op(op, [*pointer_ops, access_pattern_op], access_pattern_op.results)
 
 
 @dataclass(frozen=True)
