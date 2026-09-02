@@ -4,6 +4,7 @@ from typing import cast
 
 import numpy as np
 from numpy.typing import NDArray
+from xdsl.utils.exceptions import DiagnosticException
 
 from snaxc.ir.dart.access_pattern import Schedule, Template
 
@@ -144,6 +145,30 @@ def is_output_channel_stationary(template: Template, schedule: Schedule, channel
         return bool(result)
 
 
+def is_contiguous_walk(schedule: Schedule, operand_strides: Sequence[Sequence[int] | None]) -> bool:
+    """
+    Checks whether every operand is walked as one contiguous sweep of its buffer.
+
+    A 1-D elementwise engine streams its operands rather than indexing them: the ports read
+    consecutive words and, when the datapath packs its result into a narrower type, several
+    cycles' worth of lanes are written as one wide word. Both need the iteration space to
+    follow the buffer's own addresses, so this asks for exactly that -- the stride of every
+    iteration dim must equal the product of the bounds inside it. The strides come from the
+    operand's layout, not from its shape, so a strided view of a larger buffer is rejected
+    rather than mistaken for a contiguous one. An operand whose strides are not statically
+    known cannot be checked and is skipped.
+    """
+    for s, strides in zip(schedule, operand_strides):
+        if strides is None or s.pattern.A.shape[0] != len(strides):
+            continue
+        inner = 1
+        for dim in reversed(range(s.num_dims)):
+            if int(s.pattern.A[:, dim] @ strides) != inner:
+                return False
+            inner *= s.bounds[dim]
+    return True
+
+
 def is_memory_flexible_enough(template: Template, schedule: Schedule, element_sizes: Sequence[int]):
     """
     Checks whether the TCDM flexibility is sufficient to actually execute
@@ -185,5 +210,11 @@ def scheduler(
     if schedule_idx is not None:
         all = list(scheduler_backtrack(template, schedule, extra_checks=extra_checks))
         return all[schedule_idx]
-    result = next(scheduler_backtrack(template, schedule, extra_checks=extra_checks))
+    result = next(scheduler_backtrack(template, schedule, extra_checks=extra_checks), None)
+    if result is None:
+        raise DiagnosticException(
+            f"no schedule for bounds {list(schedule[0].bounds)} fits this accelerator's "
+            f"template and constraints. The template covers {list(template[0].bounds)} per "
+            f"invocation; a schedule must tile onto it and satisfy every accelerator check."
+        )
     return result
