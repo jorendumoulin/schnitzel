@@ -69,8 +69,8 @@ class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
     memToAxi.io.bus.req.bits.wen := true.B
     memToAxi.io.bus.req.valid := axiAgu.io.addrs.valid && streamer.io.readData.valid
     memToAxi.io.bus.req.bits.wdata := streamer.io.readData.bits
-    axiAgu.io.addrs.ready := memToAxi.io.bus.req.ready
-    streamer.io.readData.ready := true.B;
+    axiAgu.io.addrs.ready := memToAxi.io.bus.req.ready && streamer.io.readData.valid
+    streamer.io.readData.ready := memToAxi.io.bus.req.ready && axiAgu.io.addrs.valid
   }.otherwise { // readAxi, writeTcdm
     memToAxi.io.bus.req.bits.wen := false.B
     memToAxi.io.bus.req.valid := axiAgu.io.addrs.valid

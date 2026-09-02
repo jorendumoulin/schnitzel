@@ -104,6 +104,15 @@ def get_source_operand(op: MemorySpaceCastOp | LayoutCast) -> Operand:
     return source_op.source
 
 
+def allocatable_layout(layout: Attribute) -> Attribute:
+    # A fresh allocation starts at its own base, so a layout carrying a dynamic offset or
+    # stride -- which only ever describes a view into something else -- cannot apply to it.
+    if isinstance(layout, builtin.StridedLayoutAttr):
+        if layout.get_offset() is None or any(s is None for s in layout.get_strides()):
+            return builtin.NoneAttr()
+    return layout
+
+
 class DeleteUnusedLayoutCasts(RewritePattern):
     """
     Remove unused layout casts.
@@ -556,7 +565,7 @@ class RealizeMemrefCasts(RewritePattern):
             64,  # default 64 alignment
             dest_type.get_shape(),
             dynamic_sizes=dyn_operands,
-            layout=dest_type.layout,
+            layout=allocatable_layout(dest_type.layout),
             memory_space=dest_type.memory_space,
         )
         ops_to_add.append(alloc_op)

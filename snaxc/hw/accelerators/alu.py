@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Self
 
@@ -8,6 +8,8 @@ from xdsl.ir.affine import AffineDimExpr, AffineMap
 from snaxc.hw.streamers.streamers import Streamer
 from snaxc.hw.templated_accelerator import TemplatedAccelerator
 from snaxc.ir.dart.access_pattern import Schedule, Template, TemplatePattern
+from snaxc.ir.dart.scheduler import is_contiguous_walk
+from snaxc.util.subviews import element_strides
 
 
 @dataclass
@@ -134,6 +136,10 @@ class Alu(TemplatedAccelerator):
         element_type = getattr(getattr(operand, "type", None), "element_type", None)
         bitwidth = getattr(element_type, "bitwidth", None)
         return max(1, (bitwidth or 32) // 8)
+
+    def schedule_checks(self, op: Operation) -> Sequence[Callable[[Template, Schedule], bool]]:
+        strides = [element_strides(operand.type) for operand in op.operands]
+        return (lambda _template, schedule: is_contiguous_walk(schedule, strides),)
 
     def transform_schedule(self, sched: Schedule) -> Schedule:
         """Identity: an elementwise operand needs no reordering, unlike the tensor array's

@@ -74,16 +74,15 @@ class AluAccelerator(addrWidth: Int, dataWidth: Int, lanes: Int = 4) extends Mod
   aStreamer.io.readData.ready <> aluArray.io.A_in.ready
   aluArray.io.A_in.bits := aStreamer.io.readData.bits.asTypeOf(Vec(parallelUnroll, UInt(dataWidth.W)))
 
-  // B streamer: reads from TCDM, only active in normal mode
+  // B streamer: reads from TCDM, only active in normal mode. Its response queue survives
+  // a launch, so starting it for an op that never drains it -- a unary pass, or a
+  // read-modify-write taking its second operand from C -- would hand those stale beats to
+  // the next binary op instead of its own first reads.
   val bStreamer = Module(new Streamer(csrVals.bStreamerConfig, queueDepth, dataWidth));
   bStreamer.io.tcdmReqs <> io.bData
   bStreamer.io.config := csrVals.bStreamerConfig
   bStreamer.io.start := csrItf.io.start && !readWriteMode && !unaryOp
-  bStreamer.io.writeData := DontCare
   bStreamer.io.spatialDimMask := VecInit(Seq(csrVals.spatialDimMask(0)))
-  bStreamer.io.start := csrItf.io.start
-  bStreamer.io.readData.valid <> aluArray.io.B_in.valid
-  bStreamer.io.readData.ready <> aluArray.io.B_in.ready
   bStreamer.io.writeData := DontCare
   bStreamer.io.dir := StreamerDir.read
 
