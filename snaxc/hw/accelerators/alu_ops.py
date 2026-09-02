@@ -177,7 +177,18 @@ def _clamp_bounds(result: Operation) -> tuple[Operation, int, int] | None:
 
 
 def _match_requant(result: Operation, a) -> AluOperation | None:
-    """sat8(round(a >> shift)) -- op 7."""
+    """sat8(round(a >> shift)) -- op 7.
+
+    Accepts a trailing truncation. Saturating to the INT8 range and then narrowing to i8 is
+    how the operation is written when the result really is an INT8 tensor, and the datapath
+    does both: it packs the low byte of every lane. Without this the trunc would fall to the
+    scalar core, which cannot address a tiled layout -- and that pins the buffer flat while
+    the tensor array reading it wants it tiled.
+    """
+    if isinstance(result, arith.TruncIOp):
+        result = result.operands[0].owner
+        if not isinstance(result, Operation):
+            return None
     clamped = _clamp_bounds(result)
     if clamped is None:
         return None

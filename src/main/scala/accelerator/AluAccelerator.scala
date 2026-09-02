@@ -1,6 +1,7 @@
 package accelerator
 
 import chisel3._
+import chisel3.util.{Cat, log2Ceil}
 import core.DecoupledBusIO
 import streamer.{Streamer, AffineAguConfig, StreamerDir}
 import csr.CsrIO
@@ -28,8 +29,14 @@ class AluAccelerator(addrWidth: Int, dataWidth: Int, lanes: Int = 4) extends Mod
     val shift = UInt(32.W) // fractional bits for the fixed-point ops (silu, mulShift)
     val mode = UInt(32.W) // 0 = normal (C writes only), 1 = readWrite (reduction/in-place)
     val spatialDimMask = UInt(32.W) // bit 0 enables spatial dim 0 on all three streamers
+    // Bytes per output element: 4 for the INT32 the datapath computes in, 1 to pack the
+    // low byte of every lane. A requantised operand is INT8 by construction, and without
+    // packing it has to be narrowed by the scalar core afterwards -- which then dictates a
+    // flat layout for a buffer the tensor array wants tiled, and forces a relayout inside
+    // L1 that this cluster has no path for. Packing here removes that whole chain.
+    val outBytes = UInt(32.W)
     def numRegs =
-      aStreamerConfig.numRegs + bStreamerConfig.numRegs + cStreamerConfig.numRegs + 4
+      aStreamerConfig.numRegs + bStreamerConfig.numRegs + cStreamerConfig.numRegs + 5
   }
 
   val io = IO(new Bundle {
@@ -95,10 +102,47 @@ class AluAccelerator(addrWidth: Int, dataWidth: Int, lanes: Int = 4) extends Mod
     cStreamer.io.dir := StreamerDir.write
   }
 
-  // ALU C_out always drives C streamer writeData
-  cStreamer.io.writeData.valid := aluArray.io.C_out.valid
-  cStreamer.io.writeData.bits := aluArray.io.C_out.bits.asTypeOf(UInt((dataWidth * parallelUnroll).W))
-  aluArray.io.C_out.ready := cStreamer.io.writeData.ready
+  // --- the write path, in two widths -------------------------------------------------
+  // A full write is one beat on every TCDM port: numPorts * dataWidth bits. In INT32 that
+  // is exactly what `lanes` results occupy, so each beat writes straight through. Packed to
+  // INT8 a beat produces `lanes` bytes, which is a quarter of a write on the 8-lane build,
+  // so results are gathered until a whole write is ready. The streamer is untouched either
+  // way -- it always moves full words -- and the access pattern the compiler programs
+  // already counts the narrower elements.
+  private val writeBits = numPorts * dataWidth
+  private val packedBeats = writeBits / (8 * parallelUnroll)
+  require(
+    packedBeats >= 1 && writeBits % (8 * parallelUnroll) == 0,
+    s"packed INT8 writes need ${8 * parallelUnroll}b of results to divide a ${writeBits}b " +
+      s"write; got lanes=$parallelUnroll, ports=$numPorts, dataWidth=$dataWidth"
+  )
+
+  private val packed = csrVals.outBytes === 1.U
+  // Low byte of every lane, in lane order.
+  private val narrowed = Cat(aluArray.io.C_out.bits.map(_(7, 0)).reverse)
+  private val packBuf = RegInit(0.U(writeBits.W))
+  private val packCount = RegInit(0.U(log2Ceil(packedBeats + 1).W))
+  private val packLast = packCount === (packedBeats - 1).U
+  // Newest results occupy the high end and shift down, so the first beat ends up lowest --
+  // the order the consumer reads them in.
+  private val packNext = if (packedBeats == 1) narrowed
+                         else Cat(narrowed, packBuf(writeBits - 1, 8 * parallelUnroll))
+
+  when(packed) {
+    cStreamer.io.writeData.valid := aluArray.io.C_out.valid && packLast
+    cStreamer.io.writeData.bits := packNext
+    // Every beat is consumed; only the last one has to wait for the streamer.
+    aluArray.io.C_out.ready := Mux(packLast, cStreamer.io.writeData.ready, true.B)
+    when(aluArray.io.C_out.fire) {
+      packBuf := packNext
+      packCount := Mux(packLast, 0.U, packCount + 1.U)
+    }
+  }.otherwise {
+    cStreamer.io.writeData.valid := aluArray.io.C_out.valid
+    cStreamer.io.writeData.bits := aluArray.io.C_out.bits.asTypeOf(UInt((dataWidth * parallelUnroll).W))
+    aluArray.io.C_out.ready := cStreamer.io.writeData.ready
+    packCount := 0.U
+  }
 
   // ALU B_in: from B streamer (normal) or C streamer readData (readWrite)
   val cReadVec = cStreamer.io.readData.bits.asTypeOf(Vec(parallelUnroll, UInt(dataWidth.W)))
@@ -129,7 +173,9 @@ class AluAccelerator(addrWidth: Int, dataWidth: Int, lanes: Int = 4) extends Mod
     "alu",
     Map(
       "lanes" -> ujson.Num(parallelUnroll),
-      "ops" -> ujson.Str("add,sub,mul,xor,silu,mulShift,shiftRound"),
+      "elem_bits" -> ujson.Num(dataWidth),
+      "out_bytes_modes" -> ujson.Str("4,1"),
+      "ops" -> ujson.Str("add,sub,mul,xor,silu,mulShift,shiftRound,requantI8"),
       "a" -> aStreamer.getConfig,
       "b" -> bStreamer.getConfig,
       "c" -> cStreamer.getConfig
