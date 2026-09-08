@@ -120,15 +120,6 @@ class Streamer(
     )
     queue.io.enq.bits.addr := writeReqQueues(i).io.deq.bits
     queue.io.enq.bits.data := writeVec(i)
-    queue.io.enq.valid :=
-      // We are writing the last element
-      isLastQueue.io.deq.bits && isLastQueue.io.deq.valid &&
-        // A write address is available
-        writeReqQueues(i).io.deq.valid &&
-        // Write data is available
-        io.writeData.valid &&
-        // Lane is enabled
-        laneEnabled(i)
 
     writeReqQueues(i).io.deq.ready := queue.io.enq.fire
     queue
@@ -136,6 +127,17 @@ class Streamer(
   val writeDataQueuesReady = writeDataQueues.map { q => q.io.enq.ready }.reduce(_ && _);
   val writeDataQueuesFire =
     writeDataQueues.zipWithIndex.map { case (q, i) => q.io.enq.fire || ~laneEnabled(i) }.reduce(_ && _);
+
+  // Only accept writes if all addresses are ready.
+  val writeAddrsReady = writeReqQueues.zipWithIndex
+    .map { case (q, i) => q.io.deq.valid || ~laneEnabled(i) }
+    .reduce(_ && _)
+  val writeBeatAccepted =
+    isLastQueue.io.deq.bits && isLastQueue.io.deq.valid &&
+      io.writeData.valid && writeAddrsReady && writeDataQueuesReady
+  writeDataQueues.zipWithIndex.foreach { case (q, i) =>
+    q.io.enq.valid := writeBeatAccepted && laneEnabled(i)
+  }
 
   // Other writes go into the bypass buffer
   val bypassBuffer = Module(new Queue(Vec(affineConfig.numPorts, UInt(dataWidth.W)), 1, pipe = true))
@@ -149,7 +151,7 @@ class Streamer(
   // Ready for new data:
   when(isLastQueue.io.deq.valid) {
     when(isLastQueue.io.deq.bits) {
-      io.writeData.ready := writeDataQueuesReady
+      io.writeData.ready := writeDataQueuesReady && writeAddrsReady
     }.otherwise {
       // In this case, write data to the bypass buffer.
       // Coupling the ready signals creates a combinational loop.
