@@ -25,7 +25,7 @@ class Cluster extends Module {
   val wideAxiCfg = AXIConfig(dataWidth = wideAxiDataWidth)
 
   // Accelerators -- created up front so each core's CSR demux can attach to them.
-  val dma = Dma(addrWidth = CoreConfig.addrWidth, dataWidth = tcdmDataWidth, axiConfig = wideAxiCfg)
+  val dma = Dma(dataWidth = tcdmDataWidth, axiConfig = wideAxiCfg)
   val aluAccelerator = AluAccelerator(addrWidth = CoreConfig.addrWidth, dataWidth = tcdmDataWidth)
 
   // Per-core subsystems (Core + mem split + width converter + AXI adapter + CSR demux).
