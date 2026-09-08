@@ -10,6 +10,7 @@ from xdsl.dialects.builtin import (
     IndexType,
     MemRefType,
     ModuleOp,
+    ShapedType,
     i32,
 )
 from xdsl.dialects.memref import (
@@ -17,7 +18,7 @@ from xdsl.dialects.memref import (
     DimOp,
 )
 from xdsl.ir import Block, Operation, Region, SSAValue
-from xdsl.parser import NoneAttr, StringAttr
+from xdsl.parser import NoneAttr, StridedLayoutAttr, StringAttr
 from xdsl.passes import ModulePass
 from xdsl.pattern_rewriter import (
     PatternRewriter,
@@ -126,14 +127,33 @@ class CopyToDmaPattern(RewritePattern):
 
         # Determine streamer patterns:
         dynamic_operands: Sequence[Operation | SSAValue]
-        has_static_layout = isinstance(op.source.type.layout, TiledStridedLayoutAttr) or isinstance(
-            op.destination.type.layout, TiledStridedLayoutAttr
-        )
+
+        # Use the spatial/temporal transform path only for genuinely *strided* (tiled,
+        # non-dense) layouts. A dense (contiguous, gap-free) tiled layout — e.g. a row-major
+        # operand the accelerator streams — is just a flat transfer, so route it to the 1-D
+        # path below.
+        def _is_dense(memref_type: MemRefType[FixedBitwidthType]) -> bool:
+            layout = memref_type.layout
+
+            if isinstance(layout, NoneAttr):
+                # no layout means dense
+                return True
+
+            if isinstance(layout, StridedLayoutAttr):
+                return list(layout.get_strides()) == list(ShapedType.strides_for_shape(memref_type.get_shape()))
+
+            if isinstance(layout, TiledStridedLayoutAttr):
+                return layout.data.is_dense() and not any(len(ts.strides) > 1 for ts in layout.data.tstrides)
+
+            # failsafe, if we don't understand the layout, assume it's not dense
+            return False
+
+        is_dense_transfer = _is_dense(op.source.type) and _is_dense(op.destination.type)
         if DYNAMIC_INDEX in op.source.type.get_shape():
             if op.source.type.layout != NoneAttr() or op.destination.type.layout != NoneAttr():
                 raise NotImplementedError("Transformations not supported for dynamic transfers")
             tcdm_pattern, axi_pattern, dynamic_operands = self.dynamic_1d_patterns(op, rewriter, dma, element_type)
-        elif has_static_layout:
+        elif not is_dense_transfer:
             tcdm_pattern, axi_pattern = self.static_transform_pattern(op, rewriter, dma, element_type, reverse_ops)
             dynamic_operands = []
         else:
@@ -209,6 +229,14 @@ class CopyToDmaPattern(RewritePattern):
         tcdm_layout = tcdm_op.type.layout
 
         # construct tiled strided layouts with equal tile size
+        if not isinstance(tcdm_layout, TiledStridedLayoutAttr) and not isinstance(
+            axi_layout, TiledStridedLayoutAttr
+        ):
+            assert isa(tcdm_strides := tcdm_op.type.get_strides(), Sequence[int])
+            assert isa(axi_strides := axi_op.type.get_strides(), Sequence[int])
+            bounds: list[list[int | None]] = [[extent] for extent in tcdm_op.type.get_shape()]
+            tcdm_layout = TiledStridedLayoutAttr(TiledStridedLayout.from_strides(tcdm_strides, bounds, 0))
+            axi_layout = TiledStridedLayoutAttr(TiledStridedLayout.from_strides(axi_strides, bounds, 0))
         if not isinstance(tcdm_layout, TiledStridedLayoutAttr):
             assert isa(strides := tcdm_op.type.get_strides(), Sequence[int])
             assert isinstance(axi_layout, TiledStridedLayoutAttr)
