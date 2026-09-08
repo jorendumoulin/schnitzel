@@ -25,8 +25,8 @@ class TensorCluster extends Module {
   val wideAxiCfg = AXIConfig(dataWidth = wideAxiDataWidth)
 
   // Accelerators -- created up front so each core's CSR demux can attach to them.
-  val dma = Dma(addrWidth = CoreConfig.addrWidth, dataWidth = tcdmDataWidth, axiConfig = wideAxiCfg)
-  val tensorCore = TensorCore(addrWidth = CoreConfig.addrWidth, dataWidth = tcdmDataWidth, M = 8, N = 8, K = 8)
+  val dma = Dma(dataWidth = tcdmDataWidth, axiConfig = wideAxiCfg)
+  val tensorCore = TensorCore(addrWidth = CoreConfig.addrWidth, dataWidth = tcdmDataWidth, M = m, N = n, K = k)
 
   // Per-core subsystems (Core + mem split + width converter + AXI adapter + CSR demux).
   val core_0 = CoreSubsystem(
