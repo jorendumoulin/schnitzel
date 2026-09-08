@@ -18,8 +18,7 @@ import config.AcceleratorConfig
 object DmaDir extends ChiselEnum { val readAxi, writeAxi = Value; }
 
 // DMA instantiates streamer <-> AXI bus
-class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
-
+class Dma(dataWidth: Int, axiConfig: AXIConfig) extends Module {
   // Calculate number of tcdm ports to match axi bandwidth
   val numPorts = axiConfig.dataWidth / dataWidth;
 
@@ -35,7 +34,7 @@ class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
   }
 
   val io = IO(new Bundle {
-    val data = Vec(numPorts, new DecoupledBusIO(addrWidth, dataWidth));
+    val data = Vec(numPorts, new DecoupledBusIO(axiConfig.addrWidth, dataWidth));
     val axi = new AXIBundle(axiConfig)
     val csr = Flipped(new CsrIO)
   })
@@ -58,7 +57,7 @@ class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
   axiAgu.io.config := csrVals.axiStreamerConfig;
   axiAgu.io.start := csrItf.io.start;
 
-  val memToAxi = Module(new DecoupledIOToAXI(addrWidth, axiConfig.dataWidth, axiConfig));
+  val memToAxi = Module(new DecoupledIOToAXI(axiConfig));
   io.axi <> memToAxi.io.axi
   // streamer -> axi
   //
@@ -108,6 +107,6 @@ class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
 }
 
 object Dma {
-  def apply(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig): Dma =
-    Module(new Dma(addrWidth, dataWidth, axiConfig))
+  def apply(dataWidth: Int, axiConfig: AXIConfig): Dma =
+    Module(new Dma(dataWidth, axiConfig))
 }
