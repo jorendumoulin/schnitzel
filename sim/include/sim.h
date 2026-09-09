@@ -15,7 +15,7 @@ public:
 
   int run();
 
-  void enable_trace(const char *filename);
+  void enable_trace(const char *filename, const std::vector<std::string> &scopes = {});
   void set_verbose(bool v) { verbose = v; }
   void set_max_cycles(uint64_t cycles) { max_cycles = cycles; }
   uint64_t get_cycle_count() const { return cycle_count; }

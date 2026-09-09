@@ -133,13 +133,16 @@ int Sim::run() {
   return 0;
 }
 
-void Sim::enable_trace(const char *filename) {
+void Sim::enable_trace(const char *filename, const std::vector<std::string> &scopes) {
   if (verbose) {
     fprintf(stderr, "Enabling VCD tracing to %s\n", filename);
   }
   context->traceEverOn(true);
   trace = new VerilatedVcdC;
   dut->trace(trace, 99);
+  for (const auto &scope : scopes) {
+    trace->dumpvars(99, scope);
+  }
   trace->open(filename);
 }
 

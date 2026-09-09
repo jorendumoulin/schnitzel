@@ -17,10 +17,10 @@ public:
   int run() { return sim->run(); }
 
   // Opt-in waveform tracing (off by default — see run()). Call before run().
-  void enable_trace(const std::string &filename) {
-    sim->enable_trace(filename.c_str());
+  void enable_trace(const std::string &filename,
+                    const std::vector<std::string> &scopes) {
+    sim->enable_trace(filename.c_str(), scopes);
   }
-
   void set_max_cycles(uint64_t cycles) { sim->set_max_cycles(cycles); }
 
   std::map<std::string, int> get_symbols() { return g_loader.get_symbols(); };
@@ -49,7 +49,8 @@ PYBIND11_MODULE(my_module, m) {
       .def(py::init<const std::vector<std::string> &, const std::string &>(),
            py::arg("program"), py::arg("vlt_args") = "")
       .def("run", &PySim::run)
-      .def("enable_trace", &PySim::enable_trace, py::arg("filename"))
+      .def("enable_trace", &PySim::enable_trace, py::arg("filename"),
+           py::arg("scopes") = std::vector<std::string>{})
       .def("set_max_cycles", &PySim::set_max_cycles, py::arg("cycles"))
       .def("get_symbols", &PySim::get_symbols)
       .def("write_data", &PySim::write_data, py::arg("addr"), py::arg("data"))
