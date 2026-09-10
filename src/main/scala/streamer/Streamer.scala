@@ -69,15 +69,18 @@ class Streamer(
 
   // read queues:
   val readReqQueues = (0 until affineConfig.numPorts).map { i =>
-    val queue = Module(new Queue(new Bundle {
-      val addr = UInt(affineConfig.addrWidth.W)
-      val zero = Bool() // answer with zero, don't access the TCDM
-    }, queueDepth))
+    val queue = Module(
+      new Queue(
+        new Bundle {
+          val addr = UInt(affineConfig.addrWidth.W)
+          val zero = Bool() // answer with zero, don't access the TCDM
+        },
+        queueDepth
+      )
+    )
     queue.io.enq.bits.addr := agu.io.addrs.bits.addrs(i)
     queue.io.enq.bits.zero := seedZero
-    // can enqueue read request if it is valid, if both read and write, also wait for write queues
-    queue.io.enq.valid :=
-      agu.io.addrs.valid && readReq && readQueuesReady && (!writeReq || writeQueuesReady) && laneEnabled(i);
+    queue.io.enq.valid := agu.io.addrs.fire && readReq && laneEnabled(i);
     queue
   }
   readQueuesReady := readReqQueues.map { q => q.io.enq.ready }.reduce(_ && _);
@@ -86,9 +89,7 @@ class Streamer(
   val writeReqQueues = (0 until affineConfig.numPorts).map { i =>
     val queue = Module(new Queue(UInt(affineConfig.addrWidth.W), queueDepth))
     queue.io.enq.bits := agu.io.addrs.bits.addrs(i)
-    // can enqueue write request if it is valid, if both read and write, also wait for read queues
-    queue.io.enq.valid :=
-      agu.io.addrs.valid && writeReq && writeQueuesReady && (!readReq || readQueuesReady) && laneEnabled(i);
+    queue.io.enq.valid := agu.io.addrs.fire && writeReq && laneEnabled(i);
     queue
   }
   writeQueuesReady := writeReqQueues.map { q => q.io.enq.ready }.reduce(_ && _);
