@@ -94,41 +94,74 @@ class Alu(TemplatedAccelerator):
         return Template(TemplatePattern((self.lanes,), pattern) for _ in op.operands)
 
     def set_stride_patterns(self, op: Any, patterns: Sequence[Any]) -> Sequence[Any]:
-        """Give a packed INT8 output the pattern the hardware actually wants.
+        """Walk every operand in the same element order, and pack the INT8 output.
 
-        The datapath packs the low byte of every lane, so on an 8-lane build four beats make
-        one write rather than one beat making one. The generic derivation counts beats of the
-        datapath, and for an element narrower than the datapath's own width it double-counts
-        the contiguous axis: once as the schedule's innermost dimension and again as the
-        ports and access width, which together already span a whole write.
+        The generic derivation canonicalises each operand's access pattern on its own, which
+        turns any contiguous region into a walk in address order. For an elementwise unit
+        that is only right when all operands share a layout: a row-major input and an output
+        in the blocked layout the tensor array wants for the same buffer would be paired up
+        by address rather than by element. So the temporal walks are rebuilt here from the
+        schedule's own maps (in bytes, after layout resolution), in one order common to all
+        operands. The port geometry of a beat -- the spatial strides -- is kept from the
+        generic derivation, which is what the hardware verified against.
 
-        A packed write is a walk over whole writes, so that is what this emits --
-        ``write_bytes`` per step, one step per write. The pattern is the one verified against
-        hand-programmed CSRs in ``tests/operators/vector`` with ``VEC_PACK=1``.
-
-        By this point the operands are bare pointers, so the element width comes from the
-        datapath operation recorded at dispatch rather than from a memref type.
+        A packed INT8 output (``requantI8``) is written a whole write at a time: the low byte
+        of every lane, ``write_bytes // lanes`` beats per write. The write walk is the
+        output's walk with those beats folded into its innermost temporal dimension, which
+        therefore has to be the one along which consecutive beats are contiguous; the
+        common order is chosen to put it innermost, which an elementwise operation permits.
         """
-        from math import prod
-
         from snaxc.dialects.snax_stream import StridePattern
         from snaxc.hw.accelerators.alu_ops import REQUANT_I8, recorded
+        from snaxc.ir.dart.affine_transform import AffineTransform
+
+        if not patterns:
+            return patterns
+        bounds = [b.value.data for b in op.bounds.data]
+        n_dims = len(bounds)
+        spatial = n_dims - 1  # the template's single spatial dimension is the innermost
+        strides = [
+            [int(x) for x in AffineTransform.from_affine_map(op.patterns.data[i].data).A[0]]
+            for i in range(len(patterns))
+        ]
+        temporal = [i for i in range(spatial) if bounds[i] > 1]
 
         matched = recorded(op)
-        if matched is None or matched.select != REQUANT_I8:
-            return patterns
+        packed = matched is not None and matched.select == REQUANT_I8
+        out = len(patterns) - 1
+        if packed:
+            beat = self.lanes  # bytes of one beat of packed output
+            beats_per_write = self.write_bytes // beat
+            if strides[out][spatial] != 1:
+                raise NotImplementedError(f"packed INT8 output of {op}: lanes are not contiguous")
+            # the dimension along which consecutive beats are contiguous, innermost
+            inner = [i for i in reversed(temporal) if strides[out][i] == beat and bounds[i] % beats_per_write == 0]
+            if not inner:
+                raise NotImplementedError(
+                    f"packed INT8 output of {op}: no dimension walks whole {self.write_bytes}-byte writes"
+                )
+            temporal = [i for i in temporal if i != inner[0]] + [inner[0]]
 
-        elements = prod(b.value.data for b in op.bounds.data)
-        per_write = self.write_bytes  # one byte per element when packed
-        if not patterns or elements % per_write:
-            return patterns
-
-        packed = StridePattern(
-            upper_bounds=[elements // per_write] + [1] * (self.c.temporal_dims - 1),
-            temporal_strides=[self.write_bytes] + [0] * (self.c.temporal_dims - 1),
-            spatial_strides=[self.c.access_width],
-        )
-        return [*patterns[:-1], packed]
+        result = []
+        for o, generic in enumerate(patterns):
+            ub = [bounds[i] for i in temporal]  # outermost -> innermost
+            ts = [strides[o][i] for i in temporal]
+            if packed and o == out:
+                ub[-1] //= beats_per_write
+                ts[-1] *= beats_per_write
+                spatial_strides = [self.c.access_width]
+            else:
+                spatial_strides = [x.data for x in generic.spatial_strides.data]
+            pad = self.streamers[o].temporal_dim - len(ub)
+            assert pad >= 0, f"{op}: more temporal dimensions than the streamer has"
+            result.append(
+                StridePattern(
+                    upper_bounds=ub[::-1] + [1] * pad,
+                    temporal_strides=ts[::-1] + [0] * pad,
+                    spatial_strides=spatial_strides,
+                )
+            )
+        return result
 
     @staticmethod
     def _element_bytes(operand: Any) -> int:
