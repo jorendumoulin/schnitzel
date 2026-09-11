@@ -32,7 +32,7 @@ def test_simple_setup_tracing():
         ],
     )
 
-    assert infer_states_for_if(if_block, if_block.results[0]) == (
+    assert infer_states_for_if(if_block, if_block.results[0], {}) == (
         {"A": b, "B": b, "C": c},  # if block
         {"A": a, "B": c, "C": c},  # else block
     )
