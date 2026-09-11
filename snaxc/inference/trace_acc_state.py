@@ -24,39 +24,62 @@ State = dict[str, SSAValue]
 
 
 def infer_state_of(state_var: SSAValue) -> State:
+    return infer_state_of_impl(state_var, {})
+
+
+def infer_state_of_impl(state_var: SSAValue, assume: dict[SSAValue, State]) -> State:
     """
     Entrance function of the inference pass.
 
     This walks up the def-use chain to compute all values
     that are guaranteed to be set in this state.
     """
+    if state_var in assume:
+        return assume[state_var]
+
     owner = state_var.owner
     match owner:
         case accfg.SetupOp(in_state=None) as setup_op:
             return {name: val for name, val in setup_op.iter_params()}
         case accfg.SetupOp(in_state=st) as setup_op if st is not None:
-            in_state = infer_state_of(st)
+            in_state = infer_state_of_impl(st, assume).copy()
             in_state.update(dict(setup_op.iter_params()))
             return in_state
         case scf.IfOp() as if_op:
-            return state_intersection(*infer_states_for_if(if_op, state_var))
+            return state_intersection(*infer_states_for_if(if_op, state_var, assume))
         case scf.ForOp() as for_op:
             yield_op = for_op.body.block.last_op
             assert isinstance(yield_op, scf.YieldOp)
             assert state_var in for_op.results  # this must be true because state_var.owner == for_op
-            return infer_state_of(yield_op.operands[for_op.results.index(state_var)])
+            return infer_state_of_impl(yield_op.operands[for_op.results.index(state_var)], assume)
         case Block() as block:
             match block.parent_op():
                 case scf.ForOp() as for_op:
                     assert isinstance(state_var, BlockArgument)  # must be a block argument for owner to be a block!
-                    return infer_state_of(for_op.iter_args[state_var.index - 1])
+                    return infer_loop_header_state(for_op, state_var, assume)
                 case _:
                     return {}
         case _:
             raise ValueError(f"Cannot infer state for op {owner.name}")
 
 
-def infer_states_for_if(op: scf.IfOp, state: SSAValue) -> tuple[State, State]:
+def infer_loop_header_state(
+    for_op: scf.ForOp, header: BlockArgument, assume: dict[SSAValue, State]
+) -> State:
+    """
+    Figure out the state at the start of the loop body.
+    This is the intersection of the initial state (before the loop) and the state after at the end of the loop body.
+    """
+    initial = infer_state_of_impl(for_op.iter_args[header.index - 1], assume)
+    yield_op = for_op.body.block.last_op
+    assert isinstance(yield_op, scf.YieldOp)
+    yielded = infer_state_of_impl(yield_op.operands[header.index - 1], {**assume, header: initial})
+    return state_intersection(initial, yielded)
+
+
+def infer_states_for_if(
+    op: scf.IfOp, state: SSAValue, assume: dict[SSAValue, State]
+) -> tuple[State, State]:
     """
     Walk both sides of the if/else block and return the computed
     states for the given state SSA value (`state`)
@@ -71,7 +94,7 @@ def infer_states_for_if(op: scf.IfOp, state: SSAValue) -> tuple[State, State]:
         assert isinstance(yield_op, scf.YieldOp)
         # we know the yield op has the same number of operands as the
         # scf.if has results, so [idx] must be defined
-        states.append(infer_state_of(yield_op.operands[idx]))
+        states.append(infer_state_of_impl(yield_op.operands[idx], assume))
     assert len(states) == 2
     return states[0], states[1]
 
