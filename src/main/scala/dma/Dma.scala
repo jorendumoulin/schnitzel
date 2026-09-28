@@ -46,7 +46,8 @@ class Dma(dataWidth: Int, axiConfig: AXIConfig) extends Module {
   val dir = csrVals.dir(0).asTypeOf(DmaDir())
 
   // Use streamer for tcdm requests
-  val streamer = Module(new Streamer(csrVals.streamerConfig, 3, dataWidth));
+  // Set the streamer depth do the number of ports, to allow us to do any transpose-like operation at full throughput.
+  val streamer = Module(new Streamer(csrVals.streamerConfig, numPorts, dataWidth));
   streamer.io.tcdmReqs <> io.data
   streamer.io.config := csrVals.streamerConfig
   streamer.io.spatialDimMask := VecInit(Seq.fill(csrVals.streamerConfig.spatialDimSizes.length)(true.B))
