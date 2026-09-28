@@ -251,6 +251,7 @@ class CopyToDmaPattern(RewritePattern):
             )
 
         # extract stride pairs
+        assert tcdm_layout.data.equal_tile_bounds(axi_layout.data)
         tcdm_strides = tuple(x for _, _, x in tcdm_layout.data)
         axi_strides = tuple(x for _, _, x in axi_layout.data)
 
@@ -260,13 +261,37 @@ class CopyToDmaPattern(RewritePattern):
         axi_strides = tuple(Stride(cast(int, x.step) * element_type.size, x.bound) for x in axi_strides)
         axi_strides += (Stride(1, element_type.size),)
 
-        # order by axi strides
-        sorted_strides = sorted(zip(tcdm_strides, axi_strides), key=lambda x: x[1].step or 0, reverse=True)
-        tcdm_tiled_stride = TiledStride([x[0] for x in sorted_strides])
-        axi_tiled_stride = TiledStride([x[1] for x in sorted_strides])
+        # order by axi strides, so we can hopefully form continuous AXI words
+        axi_order = sorted(zip(tcdm_strides, axi_strides), key=lambda x: x[1].step or 0, reverse=True)
+        tcdm_canonical = TiledStride([x[0] for x in axi_order]).canonicalize()
+        axi_canonical = TiledStride([x[1] for x in axi_order]).canonicalize()
+
+        # split off one axis that matches the DMA access width
+        axi_canonical = axi_canonical.resample((dma.axi.access_width,))
+        assert axi_canonical.strides[-1].step == 1
+
+        # match dims, so we can sort and manipulate both together
+        dims = matching_dims(tcdm_canonical.strides, axi_canonical.strides)
+
+        # split dims into inner (within one axi beat) and outer (across axi beats)
+        split_index = None
+        split_prod = 1
+        for i in reversed(range(len(dims))):
+            split_prod *= cast(int, dims[i][0].bound)
+            if split_prod == dma.axi.access_width:
+                split_index = i
+                break
+        assert split_index is not None
+        dims_outer = dims[:split_index]
+        dims_inner = dims[split_index:]
+
+        # sort dims by tcdm, to hopefully get mostly contiguous transfers, reducing bank conflicts no
+        dims_outer_sorted = sorted(dims_outer, key=lambda x: x[0].step or 0, reverse=True)
+        dims_sorted = dims_outer_sorted + dims_inner
+        tcdm_tiled_stride = TiledStride([x[0] for x in dims_sorted])
+        axi_tiled_stride = TiledStride([x[1] for x in dims_sorted])
 
         # resample to spatial bounds of the streamers and create stride patterns
-
         def create_stride_pattern(streamer: Streamer, strides: list[Stride]):
             # innermost stride is the inherent access width
             assert len(strides) > 1
@@ -303,6 +328,36 @@ class CopyToDmaPattern(RewritePattern):
         axi_pattern = create_stride_pattern(dma.axi, axi_tiled_stride.strides)
 
         return tcdm_pattern, axi_pattern
+
+
+def matching_dims(left_strides: list[Stride], right_strides: list[Stride]) -> list[tuple[Stride, Stride]]:
+    """
+    Match up two sets of dimensions such that each dim has matching bounds, using as few dims as possible.
+    Dimensions are split up as necessary.
+    """
+    left_strides, right_strides = list(left_strides), list(right_strides)
+    result: list[tuple[Stride, Stride]] = []
+
+    while left_strides and right_strides:
+        left, right = left_strides.pop(), right_strides.pop()
+
+        # figure out the lowest bound
+        left_bound, right_bound = cast(int, left.bound), cast(int, right.bound)
+        bound = min(left_bound, right_bound)
+        assert left_bound % bound == 0 and right_bound % bound == 0
+
+        # append axis to the result
+        result.append((Stride(left.step, bound), Stride(right.step, bound)))
+
+        # push the remainder back
+        if left_bound > bound:
+            left_strides.append(Stride(cast(int, left.step) * bound, left_bound // bound))
+        if right_bound > bound:
+            right_strides.append(Stride(cast(int, right.step) * bound, right_bound // bound))
+
+    assert not left_strides and not right_strides
+    result.reverse()
+    return result
 
 
 @dataclass(frozen=True)
