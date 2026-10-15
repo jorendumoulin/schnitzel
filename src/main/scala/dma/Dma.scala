@@ -93,7 +93,10 @@ class Dma(dataWidth: Int, axiConfig: AXIConfig) extends Module {
     streamer.io.dir := StreamerDir.write
   }
 
-  csrItf.io.done := axiAgu.io.done && streamer.io.done
+  // only report done when writes have actually finished
+  val writesInFlight = RegInit(0.U(8.W))
+  writesInFlight := writesInFlight + io.axi.aw.fire.asUInt - io.axi.b.fire.asUInt
+  csrItf.io.done := axiAgu.io.done && streamer.io.done && writesInFlight === 0.U
 
   def getConfig = AcceleratorConfig(
     "dma",
