@@ -24,7 +24,9 @@ sources:
       - $IBEX_PATH/vendor/lowrisc_ip/ip/prim_generic/rtl/prim_generic_flop.sv
       - $IBEX_PATH/vendor/lowrisc_ip/ip/prim_generic/rtl/prim_generic_clock_mux2.sv
       - $IBEX_PATH/dv/uvm/core_ibex/common/prim/prim_buf.sv
-      - $IBEX_PATH/dv/uvm/core_ibex/common/prim/prim_clock_gating.sv
+      - target: not(fpga)
+        files:
+          - $IBEX_PATH/dv/uvm/core_ibex/common/prim/prim_clock_gating.sv
       - $IBEX_PATH/dv/uvm/core_ibex/common/prim/prim_ram_1p.sv
       - $IBEX_PATH/dv/uvm/core_ibex/common/prim/prim_flop.sv
       - $IBEX_PATH/dv/uvm/core_ibex/common/prim/prim_clock_mux2.sv
@@ -61,6 +63,16 @@ sources:
       - $IBEX_PATH/rtl/ibex_wb_stage.sv
       - $IBEX_PATH/rtl/ibex_register_file_ff.sv
       - $IBEX_PATH/rtl/ibex_top.sv
+      - target: fpga
+        defines:
+          FPGA: ~
+          PRIM_DEFAULT_IMPL: prim_pkg::ImplXilinx
+        files:
+          - $IBEX_PATH/vendor/lowrisc_ip/ip/prim_xilinx/rtl/prim_xilinx_buf.sv
+          - $IBEX_PATH/vendor/lowrisc_ip/ip/prim_xilinx/rtl/prim_xilinx_flop.sv
+          - $IBEX_PATH/vendor/lowrisc_ip/ip/prim_xilinx/rtl/prim_xilinx_clock_mux2.sv
+          - prim_clock_gating_fpga.sv
+          - $IBEX_PATH/rtl/ibex_register_file_fpga.sv
       - target: simulation
         defines:
           RVFI: ~
