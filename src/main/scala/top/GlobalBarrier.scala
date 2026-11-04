@@ -36,7 +36,8 @@ class GlobalBarrier(axiConfig: AXIConfig) extends Module {
   val clusterValid = io.csr.req.valid && io.csr.req.bits.addr === 0x0.U
 
   // Synchronization happens when both cluster and manager send valid request
-  val sync = managerValid && clusterValid
+  val sync = RegInit(false.B)
+  sync := managerValid && clusterValid && !sync
   when(sync) { managerValid := false.B }
 
   // Response to manager via axi:

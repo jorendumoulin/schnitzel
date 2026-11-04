@@ -15,7 +15,9 @@ class HWBarrier(numInp: Int) extends Module {
 
   // All inputs should be syncinc to be ready
   val sync = io.ins.map { csr => csr.req.bits.addr === 0x0.U && csr.req.valid }.reduce(_ && _)
-  io.ins.foreach(_.req.ready := sync)
+  val release = RegInit(false.B)
+  release := sync && !release
+  io.ins.foreach(_.req.ready := release)
   io.ins.foreach(_.rsp.rdata := DontCare)
 
 }
