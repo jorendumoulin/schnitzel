@@ -177,7 +177,7 @@ class Streamer(
   dontTouch(roomForRsp)
 
   val reqArbiters = (0 until affineConfig.numPorts).map { i =>
-    val reqArbiter = Module(new RRArbiter(new BusReq(affineConfig.addrWidth, dataWidth), 2))
+    val reqArbiter = Module(new RRArbiter(new BusReq(affineConfig.addrWidth, dataWidth), 2, initLastGrant = true))
     // Attach each arbiters output to the req part of a TCDM port
     io.tcdmReqs(i).req <> reqArbiter.io.out
 
@@ -204,7 +204,7 @@ class Streamer(
 
   // only collect read requests
   val readPending = (0 until affineConfig.numPorts).map { i =>
-    RegNext(io.tcdmReqs(i).req.fire && ~io.tcdmReqs(i).req.bits.wen)
+    RegNext(io.tcdmReqs(i).req.fire && ~io.tcdmReqs(i).req.bits.wen, false.B)
   }
   val rspQueues = (0 until affineConfig.numPorts).map { i =>
     val rspQueue = Module(new Queue(UInt(dataWidth.W), queueDepth))

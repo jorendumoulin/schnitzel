@@ -29,7 +29,7 @@ class Interconnect(
   })
 
   // === Forward Request Routing (tcdm -> bank) ===
-  val arbiters = Seq.fill(numOut)(Module(new RRArbiter(new BusReq(addrWidth, dataWidth), numInp)))
+  val arbiters = Seq.fill(numOut)(Module(new RRArbiter(new BusReq(addrWidth, dataWidth), numInp, initLastGrant = true)))
 
   // Connect relevant ready signal based on bank selection
   io.ins.zipWithIndex.foreach { case (io_in, i) =>
@@ -52,7 +52,7 @@ class Interconnect(
   // response arbitration is a simple mux based on bank selection in previous cycle
   // this assumes that the memory banks have a fixed 1-cycle latency
   val prevBankSelect = RegNext(bankSelect)
-  val prevReqFire = RegNext(VecInit(io.ins.map(_.req.fire)))
+  val prevReqFire = RegNext(VecInit(io.ins.map(_.req.fire)), VecInit(Seq.fill(numInp)(false.B)))
 
   for (in <- 0 until numInp) {
     val bank = prevBankSelect(in)
@@ -101,7 +101,7 @@ object Interconnect {
       port.writeData := out.req.bits.wdata.asTypeOf(port.writeData)
       out.rsp.bits.data := port.readData.asUInt
       out.req.ready := true.B
-      out.rsp.valid := RegNext(out.req.fire)
+      out.rsp.valid := RegNext(out.req.fire, false.B)
     }
 
     interconnect

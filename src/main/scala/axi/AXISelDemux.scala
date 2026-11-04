@@ -85,8 +85,8 @@ class AXISelDemux(cfg: AXIConfig, numOuts: Int) extends Module {
   // -----------------------------------------------------------------------
   // R and B channels: RRArbiter over slave responses; pass through ID unchanged
   // -----------------------------------------------------------------------
-  val rArb = Module(new RRArbiter(new RChan(cfg), numOuts))
-  val bArb = Module(new RRArbiter(new BChan(cfg), numOuts))
+  val rArb = Module(new RRArbiter(new RChan(cfg), numOuts, initLastGrant = true))
+  val bArb = Module(new RRArbiter(new BChan(cfg), numOuts, initLastGrant = true))
   for (i <- 0 until numOuts) {
     rArb.io.in(i) <> io.outs(i).r
     bArb.io.in(i) <> io.outs(i).b

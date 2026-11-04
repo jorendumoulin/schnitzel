@@ -21,7 +21,7 @@ class AxiToMem(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Mod
   }
 
   // Arbitrate between reads and writes.
-  val arbiter = Module(new RRArbiter(new Meta, 2))
+  val arbiter = Module(new RRArbiter(new Meta, 2, initLastGrant = true))
 
   // Handle reads
   val read_meta = arbiter.io.in(0)

@@ -52,7 +52,7 @@ class AXIMux(inCfg: AXIConfig, outCfg: AXIConfig, numIns: Int) extends Module {
   val idxBits = log2Ceil(numIns)
 
   // AR channel: round-robin arbitration between masters, prepend master index to ID
-  val arArb = Module(new RRArbiter(new ARChan(inCfg), numIns))
+  val arArb = Module(new RRArbiter(new ARChan(inCfg), numIns, initLastGrant = true))
   arArb.io.in <> io.ins.map(_.ar)
   io.out.ar <> arArb.io.out
   io.out.ar.bits.id := Cat(arArb.io.chosen, arArb.io.out.bits.id)
@@ -77,7 +77,7 @@ class AXIMux(inCfg: AXIConfig, outCfg: AXIConfig, numIns: Int) extends Module {
   val wPendingMaster = RegInit(0.U(idxBits.W))
 
   // AW channel: round-robin arbitration, but blocked if write is pending
-  val awArb = Module(new RRArbiter(new AWChan(inCfg), numIns))
+  val awArb = Module(new RRArbiter(new AWChan(inCfg), numIns, initLastGrant = true))
   awArb.io.in <> io.ins.map(_.aw)
   io.out.aw <> awArb.io.out
   io.out.aw.bits.id := Cat(awArb.io.chosen, awArb.io.out.bits.id)
