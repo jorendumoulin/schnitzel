@@ -34,13 +34,13 @@ class InstructionCache(numInp: Int = 1) extends Module {
   val state = RegInit(ICacheState.serve);
 
   // Arbitrate requests
-  val arbiter = Module(new RRArbiter(new BusReq(CoreConfig.addrWidth, CoreConfig.instrWidth), numInp))
+  val arbiter = Module(new RRArbiter(new BusReq(CoreConfig.addrWidth, CoreConfig.instrWidth), numInp, initLastGrant = true))
   arbiter.io.in <> VecInit(io.imems.map { imem => imem.req })
   val req = arbiter.io.out;
   // Ready for requests when in serving state
   req.ready := (state === ICacheState.serve);
   // Keep track of arbiter choice for returning responses
-  val prevChoice = Reg(chiselTypeOf(arbiter.io.chosen));
+  val prevChoice = RegInit(0.U.asTypeOf(arbiter.io.chosen));
   when(req.fire) { prevChoice := arbiter.io.chosen };
 
   // Cache memory structure
@@ -66,7 +66,7 @@ class InstructionCache(numInp: Int = 1) extends Module {
 
   // Cache response is valid in the next cycle:
   val cacheRsp = new ICacheRsp
-  cacheRsp.req := RegNext(req.fire)
+  cacheRsp.req := RegNext(req.fire, false.B)
   cacheRsp.valid := RegNext(valids(cacheRead.line));
   cacheRsp.tag := tags.readData;
   cacheRsp.tag_target := RegNext(cacheRead.tag);
