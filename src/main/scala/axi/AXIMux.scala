@@ -30,8 +30,7 @@ object AXIMux {
 // R/B channels: the upper ID bits identify which master originated the transaction; those
 // bits are stripped before presenting the original ID back to the master. No FIFO needed.
 //
-// W channel: only one in-flight write is allowed at a time. AW is gated while a write is
-// pending; the pending flag is cleared when W's last beat completes.
+// AW/W channels: only one write is in flight at a time (see below).
 //
 // inCfg  -- AXIConfig for the ins ports (master-facing, narrower ID)
 // outCfg -- AXIConfig for the out port  (slave-facing,  wider ID)
@@ -71,32 +70,39 @@ class AXIMux(inCfg: AXIConfig, outCfg: AXIConfig, numIns: Int) extends Module {
     io.out.r.ready := io.ins(rSel).r.ready
   }
 
-  // W channel: gates AW when a write is in-flight; cleared on W last beat
-  // (no FIFO needed since only one pending write is allowed)
-  val wPending = RegInit(false.B)
-  val wPendingMaster = RegInit(0.U(idxBits.W))
+  // AW and W: one write at a time. A master owns both channels from when its AW is presented
+  // (an AW stays valid and unchanged until taken) until its AW and its last W beat are through,
+  // in either order: a slave may take W before AW, and W never waits for AWREADY.
+  val busy = RegInit(false.B)
+  val owner = RegInit(0.U(idxBits.W))
+  val awDone = RegInit(false.B)
+  val wDone = RegInit(false.B)
 
-  // AW channel: round-robin arbitration, but blocked if write is pending
   val awArb = Module(new RRArbiter(new AWChan(inCfg), numIns, initLastGrant = true))
-  awArb.io.in <> io.ins.map(_.aw)
+  for (i <- 0 until numIns) {
+    val allowed = !awDone && (!busy || owner === i.U)
+    awArb.io.in(i).valid := io.ins(i).aw.valid && allowed
+    awArb.io.in(i).bits := io.ins(i).aw.bits
+    io.ins(i).aw.ready := awArb.io.in(i).ready && allowed
+  }
   io.out.aw <> awArb.io.out
   io.out.aw.bits.id := Cat(awArb.io.chosen, awArb.io.out.bits.id)
 
-  // Block when write is happening:
-  when(io.out.aw.fire) {
-    wPending := true.B
-    wPendingMaster := awArb.io.chosen
+  val active = busy || awArb.io.out.valid
+  val current = Mux(busy, owner, awArb.io.chosen)
+  for (i <- 0 until numIns) { io.ins(i).w.ready := false.B }
+  io.out.w.bits := io.ins(current).w.bits
+  io.out.w.valid := active && !wDone && io.ins(current).w.valid
+  io.ins(current).w.ready := active && !wDone && io.out.w.ready
+
+  val awFinished = awDone || io.out.aw.fire
+  val wFinished = wDone || (io.out.w.fire && io.out.w.bits.last)
+  when(active) {
+    busy := !(awFinished && wFinished)
+    owner := current
+    awDone := awFinished && !wFinished
+    wDone := wFinished && !awFinished
   }
-  io.out.aw.valid := awArb.io.out.valid && !wPending
-  awArb.io.out.ready := io.out.aw.ready && !wPending
-
-  // W channel: steer data from the pending master
-  val currentMaster = Mux(wPending, wPendingMaster, awArb.io.chosen)
-  for (i <- 0 until numIns) { io.ins(i).w.ready := false.B };
-  io.out.w <> io.ins(currentMaster).w
-
-  // Unblock AW channel on last write:
-  when(io.out.w.fire && io.out.w.bits.last) { wPending := false.B };
 
   // B channel: route response back to original master using upper ID bits (no FIFO needed)
   val bSel = io.out.b.bits.id >> inCfg.idWidth
