@@ -7,11 +7,11 @@ import chisel3.util.{RRArbiter, log2Ceil}
 // going to port `arSel` and a write to port `awSel`, as they are when its AR or AW is
 // presented.
 //
-// AR/AW: the master's ID is forwarded unchanged. Only one in-flight write is allowed at a
-// time (AW gated while a write is pending).
+// AR/AW: the master's ID is forwarded unchanged. Only one write is in flight at a time.
 //
-// W: the W channel carries no ID, so a register records where its AW went and gates the AW
-// channel until the burst's last beat. W must arrive at the same cycle or after its AW.
+// W: the W channel carries no ID, so a write keeps its port from when its AW is presented
+// until its AW and its last W beat are through, in either order: a slave may take W before
+// AW, and W never waits for AWREADY.
 //
 // R/B: an RRArbiter per channel selects among the slave ports' valid responses; IDs are
 // passed through unchanged.
@@ -30,9 +30,11 @@ class AXISelDemux(cfg: AXIConfig, numOuts: Int) extends Module {
     val awSel = Input(UInt(idxBits.W))
   })
 
-  // Write tracking: only one in-flight write allowed
-  val wPending = RegInit(false.B)
+  // the write in flight: its port, and whether its AW and its last W beat are through
+  val busy = RegInit(false.B)
   val wSel = RegInit(0.U(idxBits.W))
+  val awDone = RegInit(false.B)
+  val wDone = RegInit(false.B)
 
   // -----------------------------------------------------------------------
   // Defaults: nothing valid / nothing ready
@@ -61,26 +63,23 @@ class AXISelDemux(cfg: AXIConfig, numOuts: Int) extends Module {
   io.in.ar.ready := io.outs(io.arSel).ar.ready
 
   // -----------------------------------------------------------------------
-  // AW channel: route to the selected slave port, gated while a write is pending
+  // AW and W channels: to the port of the write in flight
   // -----------------------------------------------------------------------
-  when(!wPending) {
-    io.outs(io.awSel).aw.valid := io.in.aw.valid
-    io.in.aw.ready := io.outs(io.awSel).aw.ready
-    when(io.in.aw.fire) {
-      wPending := true.B
-      wSel := io.awSel
-    }
+  val active = busy || io.in.aw.valid
+  val current = Mux(busy, wSel, io.awSel)
+  io.outs(current).aw.valid := io.in.aw.valid && !awDone
+  io.in.aw.ready := io.outs(current).aw.ready && !awDone
+  io.outs(current).w.valid := io.in.w.valid && active && !wDone
+  io.in.w.ready := io.outs(current).w.ready && active && !wDone
+
+  val awFinished = awDone || io.in.aw.fire
+  val wFinished = wDone || (io.in.w.fire && io.in.w.bits.last)
+  when(active) {
+    busy := !(awFinished && wFinished)
+    wSel := current
+    awDone := awFinished && !wFinished
+    wDone := wFinished && !awFinished
   }
-
-  // -----------------------------------------------------------------------
-  // W channel: route data to the pending write port
-  // -----------------------------------------------------------------------
-  val activeSel = Mux(wPending, wSel, io.awSel)
-  io.outs(activeSel).w.valid := io.in.w.valid
-  io.in.w.ready := io.outs(activeSel).w.ready
-
-  // Unblock AW channel on last write:
-  when(io.in.w.fire && io.in.w.bits.last) { wPending := false.B }
 
   // -----------------------------------------------------------------------
   // R and B channels: RRArbiter over slave responses; pass through ID unchanged
