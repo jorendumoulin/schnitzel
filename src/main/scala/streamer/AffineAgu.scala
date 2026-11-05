@@ -92,11 +92,20 @@ class AffineAgu(affineConfig: AffineAguConfig) extends Module {
   // Counter registers for each temporal dimension
   val temporalCounters = RegInit(VecInit(Seq.fill(affineConfig.nTemporalDims)(0.U(affineConfig.addrWidth.W))))
 
-  // Calculate the result of the temporal address
-  val temporalAddress = io.config.baseAddr + temporalCounters
+  // Check whether the given temporal dimension wraps, ie. is at its last count.
+  def temporalWraps(i: Int): Bool = temporalCounters(i) + 1.U >= io.config.temporalBounds(i)
+
+  // The start address of the current iteration of each temporal dim.
+  val dimStartAddress = Reg(Vec(affineConfig.nTemporalDims, UInt(affineConfig.addrWidth.W)))
+  when(state === State.idle && io.start) { dimStartAddress.foreach(_ := io.config.baseAddr) }
+  val temporalAddress = dimStartAddress(0)
+
+  // Simulation-only check that the incremental address computations still match the naive way to compute them.
+  private val countedAddress = io.config.baseAddr + temporalCounters
     .zip(io.config.temporalStrides)
     .map { case (counter, stride) => counter * stride }
     .reduce(_ + _)
+  assert(state =/= State.busy || temporalAddress === countedAddress, "AffineAgu: running address diverged")
 
   // Calculate final addresses by applying spatial strides
   val addresses = VecInit(
@@ -119,12 +128,7 @@ class AffineAgu(affineConfig: AffineAguConfig) extends Module {
   val advance = io.addrs.ready && state === State.busy
 
   // Address generation is done when all bounds have hit their limit
-  val allDone = io.config.temporalBounds
-    .zip(temporalCounters)
-    .map { case (bound, counter) =>
-      (bound <= 1.U) || counter === (bound - 1.U)
-    }
-    .reduce(_ && _);
+  val allDone = (0 until affineConfig.nTemporalDims).map(temporalWraps).reduce(_ && _)
 
   // First / last beat of a run on the same element. Only the innermost dim is considered:
   // reuse across outer loops is not cached, the element is re-read and re-written.
@@ -134,13 +138,7 @@ class AffineAgu(affineConfig: AffineAguConfig) extends Module {
       // otherwise only access it the first time
       temporalCounters(0) === 0.U
 
-  val isLast =
-    // when innermost stride != 0, always get new element
-    io.config.temporalStrides(0) =/= 0.U ||
-      // an unused innermost dim is a single access, so it is its own last one.
-      io.config.temporalBounds(0) <= 1.U ||
-      // otherwise only access it the last time
-      temporalCounters(0) === io.config.temporalBounds(0) - 1.U;
+  val isLast = io.config.temporalStrides(0) =/= 0.U || temporalWraps(0)
 
   io.addrs.valid := state === State.busy
   io.addrs.bits.addrs := addresses
@@ -160,15 +158,14 @@ class AffineAgu(affineConfig: AffineAguConfig) extends Module {
     val carries = Wire(Vec(affineConfig.nTemporalDims + 1, Bool()))
     carries(0) := true.B
     for (i <- 0 until affineConfig.nTemporalDims) {
-      val wraps = io.config.temporalBounds(i) <= 1.U || temporalCounters(i) === io.config.temporalBounds(i) - 1.U
+      val wraps = temporalWraps(i)
       when(carries(i)) {
-        when(io.config.temporalBounds(i) <= 1.U) {
-          // Unused dimension (bound 0 or 1): skip, carry propagates
-          temporalCounters(i) := 0.U
-        }.elsewhen(temporalCounters(i) === io.config.temporalBounds(i) - 1.U) {
+        when(wraps) {
           temporalCounters(i) := 0.U
         }.otherwise {
           temporalCounters(i) := temporalCounters(i) + 1.U
+          val next = dimStartAddress(i) + io.config.temporalStrides(i)
+          (0 to i).foreach(dimStartAddress(_) := next)
         }
       }
       // Carry propagates when this dimension wraps (or is unused)
