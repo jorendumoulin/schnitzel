@@ -61,6 +61,7 @@ class SwiGluFpga(
   val cluster = withClockAndReset(clk, clusterReset) {
     Module(new SwiGluCluster(m, n, k, lanes, l1Bytes, trace = trace))
   }
+  cluster.io.hartBase := cluster.hartBase.U
   val s_axi = IO(Flipped(new XilinxAXI(hostCfg, 16)))
   val m_axi_l3 = IO(new XilinxAXI(cluster.io.axi.cfg, 64))
   val m_axi_trace = IO(new XilinxAXI(traceCfg))

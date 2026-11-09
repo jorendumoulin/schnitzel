@@ -44,13 +44,14 @@ object CoreSubsystem {
     *                       to AXI instead of TCDM.
     */
   def apply(
-      hartId: Int,
+      hartId: UInt,
       accelerator: CsrIO,
       tcdmDataWidth: Int,
       wideAxiCfg: AXIConfig,
       splitThreshold: Int = 0x10000000
   ): CoreSubsystem = {
-    val core = Module(new Core(hartId))
+    val core = Module(new Core)
+    core.io.hartId := hartId
 
     val memMux = Module(new MemDemux(CoreConfig.addrWidth, CoreConfig.dataWidth, splitThreshold))
     memMux.io.in <> core.io.dmem
