@@ -6,7 +6,7 @@ import chisel3.util.Counter
 import csr.CsrIO
 import csr.CsrOp
 
-class Core(hartId: Int) extends Module {
+class Core extends Module {
 
   val io = IO(new Bundle {
 
@@ -23,13 +23,15 @@ class Core(hartId: Int) extends Module {
       ) // Decoupled data memory interface
 
     val csr = new CsrIO()
+
+    val hartId = Input(UInt(32.W))
   })
 
   val ibex = Module(new ibex_wrapper())
   ibex.io.clk_i := clock
   ibex.io.rst_ni := ~reset.asBool
 
-  ibex.io.hart_id_i := hartId.U
+  ibex.io.hart_id_i := io.hartId
   ibex.io.boot_addr_i := 0x10000.U
 
   // Instruction memory interface
