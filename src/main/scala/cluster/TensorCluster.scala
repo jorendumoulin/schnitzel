@@ -30,13 +30,13 @@ class TensorCluster extends Module {
 
   // Per-core subsystems (Core + mem split + width converter + AXI adapter + CSR demux).
   val core_0 = CoreSubsystem(
-    hartId = 2,
+    hartId = 2.U,
     accelerator = dma.io.csr,
     tcdmDataWidth = tcdmDataWidth,
     wideAxiCfg = wideAxiCfg
   )
   val core_1 = CoreSubsystem(
-    hartId = 1,
+    hartId = 1.U,
     accelerator = tensorCore.io.csr,
     tcdmDataWidth = tcdmDataWidth,
     wideAxiCfg = wideAxiCfg
