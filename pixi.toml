@@ -47,7 +47,8 @@ riscv-gnu-toolchain = "==2026.01.23nightly"
 
 [feature.torch.pypi-dependencies]
 executorch = ">=1.5.1, <2"
-torch = { version = "==2.10.0", index = "https://download.pytorch.org/whl/cpu" }
+# Must match the torch executorch was built against (torch_pin.py in its source).
+torch = { version = "==2.14.0", index = "https://download.pytorch.org/whl/cpu" }
 torchgen = ">=0.0.1, <0.0.2"
 
 [environments]
