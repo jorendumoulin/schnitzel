@@ -1,0 +1,33 @@
+# stories15M with every linear layer (attention, FFN, output head) as
+# schnitzel::int8_linear (int8 per-channel weights, fp32 activations), exported
+# with examples/tinystories/export_custom.py. The remaining ops are as in
+# stories15M_xnnpack_8da8w.yaml: custom SDPA + KV cache, int8 embedding, and
+# XNNPACK for the elementwise ops.
+base:
+  checkpoint: examples/tinystories/artifacts/stories15M.pt
+  params: examples/tinystories/export_llm/stories15M_params.json
+  # TinyStories marks the end of a story with BOS, so stop on it as well as EOS.
+  metadata: '{"get_bos_id": 1, "get_eos_ids": [1, 2]}'
+
+model:
+  use_kv_cache: True
+  use_sdpa_with_kv_cache: True
+  enable_dynamic_shape: True
+  dtype_override: fp32
+
+export:
+  max_seq_length: 256
+  max_context_length: 256
+  output_name: examples/tinystories/artifacts/stories15M_int8_linear.pte
+
+quantization:
+  embedding_quantize: '8,0'
+
+backend:
+  xnnpack:
+    enabled: True
+    extended_ops: True
+
+debug:
+  # Exported (after source transforms) and edge (after lowering) graphs, for viz.py and the Inspector.
+  generate_etrecord: True

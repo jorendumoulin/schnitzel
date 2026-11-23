@@ -1,0 +1,119 @@
+# TinyStories / LLM offload flow. Run from anywhere: just -f examples/tinystories/justfile <recipe>
+#
+# Typical loop:
+#   just -f examples/tinystories/justfile export            # .pte with schnitzel::int8_linear
+#   just -f examples/tinystories/justfile runtime aarch64   # once per target (+ aarch64-prof)
+#   just -f examples/tinystories/justfile runner aarch64    # after changing kernels/ or main.cpp
+#   just -f examples/tinystories/justfile deploy
+#   just -f examples/tinystories/justfile profile-board     # ETDump -> analysis + Perfetto trace
+#
+# Targets: host, host-prof, aarch64, aarch64-prof (-prof = ETDump/event tracer enabled).
+
+root := justfile_directory() / "../.."
+art := root / "examples/tinystories/artifacts"
+board := "kv260"
+board_dir := "tinystories/llm"
+model := "stories15M_int8_linear"
+tokenizer := "tokenizer.model"
+prompt_file := root / "examples/tinystories/prompts/long.txt"
+py := root / ".pixi/envs/default/bin/python"
+cross := "pixi exec -s gcc_linux-aarch64=13 -s gxx_linux-aarch64=13 -s sysroot_linux-aarch64=2.28 -s ninja --"
+
+default:
+    @just -f {{justfile()}} --list
+
+# Export the model with every linear layer as schnitzel::int8_linear.
+export config=(root / "examples/tinystories/export_llm/stories15M_int8_linear.yaml") *overrides="":
+    cd {{root}} && pixi run -e default python examples/tinystories/export_custom.py --config {{config}} {{overrides}}
+
+# Build + install executorch (LLM preset) from the submodule for a target.
+runtime target:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{root}}
+    B=$PWD/build/et-llm/{{target}}
+    args=(-B $B/et -G Ninja -DCMAKE_INSTALL_PREFIX=$B/install -DPYTHON_EXECUTABLE={{py}})
+    [[ {{target}} == *-prof ]] && args+=(-DEXECUTORCH_BUILD_DEVTOOLS=ON -DEXECUTORCH_ENABLE_EVENT_TRACER=ON)
+    wrap=()
+    if [[ {{target}} == aarch64* ]]; then
+      # Build-time tools must run on the host.
+      [[ -x submodules/executorch/third-party/flatcc/bin/flatcc ]] || just -f {{justfile()}} flatcc-host
+      args+=(-DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/aarch64-linux-toolchain.cmake
+             -DFLATC_EXECUTABLE=$PWD/.pixi/envs/default/bin/flatc
+             -DFLATCC_EXECUTABLE=$PWD/submodules/executorch/third-party/flatcc/bin/flatcc)
+      wrap=({{cross}})
+    fi
+    mkdir -p build/et-llm
+    (cd submodules/executorch && "${wrap[@]}" cmake --preset llm-release "${args[@]}") > $B.cfg.log
+    "${wrap[@]}" cmake --build $B/et --target install -j$(nproc) > $B.build.log
+    echo "installed executorch for {{target}} in $B/install"
+
+# Host flatcc for cross builds of the ETDump schema (flatcc writes its binary into its source tree).
+flatcc-host:
+    cd {{root}} && cmake -S submodules/executorch/third-party/flatcc -B build/flatcc-host -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DFLATCC_TEST=OFF -DFLATCC_CXX_TEST=OFF -DFLATCC_INSTALL=OFF \
+        && cmake --build build/flatcc-host
+
+# Build tinystories_llm (runner + schnitzel custom ops) against an installed runtime.
+runner target impl="kernels/linear_q8_cpu.cpp":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{root}}
+    I=$PWD/build/et-llm/{{target}}/install
+    args=(-S examples/tinystories/runner -B build/tinystories-llm/{{target}} -G Ninja
+          -DCMAKE_PREFIX_PATH=$I -DCMAKE_FIND_ROOT_PATH=$I -DLINEAR_Q8_IMPL={{impl}})
+    wrap=()
+    if [[ {{target}} == aarch64* ]]; then
+      args+=(-DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/aarch64-linux-toolchain.cmake)
+      wrap=({{cross}})
+    fi
+    "${wrap[@]}" cmake "${args[@]}" | grep -E "ETDump|Error" || true
+    "${wrap[@]}" cmake --build build/tinystories-llm/{{target}}
+    echo "built build/tinystories-llm/{{target}}/tinystories_llm"
+
+# Copy runners, model, tokenizer and prompts to the board.
+deploy:
+    cd {{root}} && ssh {{board}} 'mkdir -p {{board_dir}}' && scp -q \
+        build/tinystories-llm/aarch64/tinystories_llm \
+        {{art}}/{{model}}.pte {{art}}/{{tokenizer}} {{prompt_file}} {{board}}:{{board_dir}}/ \
+        && scp -q build/tinystories-llm/aarch64-prof/tinystories_llm {{board}}:{{board_dir}}/tinystories_llm_prof \
+        && echo "deployed to {{board}}:~/{{board_dir}}"
+
+# Interactive session on the board.
+chat:
+    ssh -t {{board}} 'cd {{board_dir}} && ./tinystories_llm --model {{model}}.pte --tokenizer {{tokenizer}} 2>/dev/null'
+
+# One profiled generation on the board -> build/traces/<name>.{etdp,stats.json,trace.json}, plus the breakdown.
+profile-board name=(model + "_board") max_new_tokens="64":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{root}}
+    mkdir -p build/traces
+    ssh {{board}} 'cd {{board_dir}} && ./tinystories_llm_prof --model {{model}}.pte --tokenizer {{tokenizer}} \
+        --prompt-file $(basename {{prompt_file}}) --temperature 0 --max-new-tokens {{max_new_tokens}} \
+        --etdump /tmp/{{name}}.etdp --stats-json /tmp/{{name}}.stats.json > /dev/null'
+    scp -q {{board}}:/tmp/{{name}}.etdp {{board}}:/tmp/{{name}}.stats.json build/traces/
+    just -f {{justfile()}} model={{model}} analyze build/traces/{{name}}
+
+# Same on the host (needs: just runtime host-prof && just runner host-prof).
+profile-host name=(model + "_host") max_new_tokens="64":
+    @cd {{root}} && mkdir -p build/traces && build/tinystories-llm/host-prof/tinystories_llm \
+        --model {{art}}/{{model}}.pte --tokenizer {{art}}/{{tokenizer}} --prompt-file {{prompt_file}} \
+        --temperature 0 --max-new-tokens {{max_new_tokens}} \
+        --etdump build/traces/{{name}}.etdp --stats-json build/traces/{{name}}.stats.json > /dev/null \
+        && just -f {{justfile()}} model={{model}} analyze build/traces/{{name}} none
+
+# Breakdown + Perfetto trace for <prefix>.etdp / <prefix>.stats.json (board: kv260 or none).
+analyze prefix board="kv260":
+    @cd {{root}} && pixi run -e default python examples/tinystories/analyze.py {{prefix}}.etdp {{art}}/{{model}}.pte \
+        --stats {{prefix}}.stats.json --json {{prefix}}.breakdown.json --board {{board}} 2>&1 | grep -v -i -E "warn|cutlass|pytree|mxfp8"
+    @cd {{root}} && pixi run -e default python examples/tinystories/etdump_to_perfetto.py {{prefix}}.etdp \
+        {{art}}/{{model}}.pte -o {{prefix}}.trace.json --top 0 2>&1 | grep -E "^wrote"
+
+# Graph in Model Explorer (browser): stage = exported | edge | lowered (needs export with ETRecord).
+viz stage="lowered" port="8080":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{root}}
+    if [[ {{stage}} == lowered ]]; then in={{art}}/{{model}}.lowered.json; args=(); else in={{art}}/{{model}}.etrecord; args=(--stage {{stage}}); fi
+    pixi run -e default python examples/tinystories/viz.py $in "${args[@]}" --port {{port}} 2>&1 | grep -v -i -E "warn|cutlass|pytree|mxfp8|shape_env|var_to_val"

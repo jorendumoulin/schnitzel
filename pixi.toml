@@ -50,6 +50,8 @@ executorch = ">=1.5.1, <2"
 # Must match the torch executorch was built against (torch_pin.py in its source).
 torch = { version = "==2.14.0", index = "https://download.pytorch.org/whl/cpu" }
 torchgen = ">=0.0.1, <0.0.2"
+# Graph visualization (executorch.devtools.visualization)
+ai-edge-model-explorer = ">=0.1.34, <0.2"
 
 [environments]
 default = ["torch", "riscv-gnu-toolchain"]

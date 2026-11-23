@@ -1,0 +1,28 @@
+# export_llm config for Karpathy's stories15M (llama2.c), comparable to
+# `export.py --backend xnnpack --quant int8`: dynamic int8 activations with
+# per-channel int8 weights (8da8w) on XNNPACK, plus an int8 per-row embedding.
+# Paths are relative to the repo root; see ../README.md for the command.
+base:
+  checkpoint: examples/tinystories/artifacts/stories15M.pt
+  params: examples/tinystories/export_llm/stories15M_params.json
+  metadata: '{"get_bos_id": 1, "get_eos_ids": [2]}'
+
+model:
+  use_kv_cache: True
+  use_sdpa_with_kv_cache: True   # llama::custom_sdpa: in-place cache update, attends only to filled positions
+  enable_dynamic_shape: True     # one graph for batched prefill (T tokens) and decode (T=1)
+  dtype_override: fp32
+
+export:
+  max_seq_length: 256
+  max_context_length: 256
+  # output_name is used as a path (relative to the working directory); output_dir is then ignored
+  output_name: examples/tinystories/artifacts/stories15M_8da8w_exportllm.pte
+
+quantization:
+  pt2e_quantize: xnnpack_dynamic   # 8da8w, per-channel weights
+  embedding_quantize: '8,0'        # int8 embedding, per-row scales
+
+backend:
+  xnnpack:
+    enabled: True
