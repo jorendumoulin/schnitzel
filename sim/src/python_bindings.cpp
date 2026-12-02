@@ -32,6 +32,8 @@ public:
     return pybind11::bytes(reinterpret_cast<char *>(buf.data()), buf.size());
   }
 
+  uint64_t get_cycle_count() { return sim->get_cycle_count(); }
+
 private:
   std::unique_ptr<Sim> sim;
 };
@@ -45,5 +47,6 @@ PYBIND11_MODULE(my_module, m) {
       .def("run", &PySim::run)
       .def("get_symbols", &PySim::get_symbols)
       .def("write_data", &PySim::write_data, py::arg("addr"), py::arg("data"))
-      .def("read_data", &PySim::read_data, py::arg("addr"), py::arg("size"));
+      .def("read_data", &PySim::read_data, py::arg("addr"), py::arg("size"))
+      .def("get_cycle_count", &PySim::get_cycle_count);
 }
