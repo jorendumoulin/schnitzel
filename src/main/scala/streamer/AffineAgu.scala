@@ -44,8 +44,12 @@ class AffineAguConfig(val nTemporalDims: Int, val spatialDimSizes: Seq[Int], val
 
 class AguOutput(val addressWidth: Int, val numSpatialOutputs: Int) extends Bundle {
   val addrs = Vec(numSpatialOutputs, UInt(addressWidth.W))
+  /** First / last beat of a run of consecutive beats on the same element (innermost loop only). */
   val isFirst = Bool()
   val isLast = Bool()
+
+  /** First access to this element in the whole launch: every stride-0 (reduction) dim is at counter 0. */
+  val isUniqueFirst = Bool()
 }
 
 /** Affine Address Generation Unit (AGU). This module generates a stream of addresses based on nested loop parameters.
@@ -121,15 +125,15 @@ class AffineAgu(affineConfig: AffineAguConfig) extends Module {
     }
     .reduce(_ && _);
 
-  // Is this the first time the element is loaded?
-  // (only concers innermost dimension, larger caches are not suppported)
-  val globalIsFirst =
+  // First / last beat of a run on the same element. Only the innermost dim is considered:
+  // reuse across outer loops is not cached, the element is re-read and re-written.
+  val isFirst =
     // when innermost stride != 0, always get new element
     io.config.temporalStrides(0) =/= 0.U ||
       // otherwise only access it the first time
       temporalCounters(0) === 0.U
 
-  val globalIsLast =
+  val isLast =
     // when innermost stride != 0, always get new element
     io.config.temporalStrides(0) =/= 0.U ||
       // otherwise only access it the last time
@@ -137,8 +141,13 @@ class AffineAgu(affineConfig: AffineAguConfig) extends Module {
 
   io.addrs.valid := state === State.busy
   io.addrs.bits.addrs := addresses
-  io.addrs.bits.isFirst := globalIsFirst
-  io.addrs.bits.isLast := globalIsLast
+  io.addrs.bits.isFirst := isFirst
+  io.addrs.bits.isLast := isLast
+  // A stride-0 dim does not move the address, so the element is revisited for each of its iterations.
+  io.addrs.bits.isUniqueFirst := io.config.temporalStrides
+    .zip(temporalCounters)
+    .map { case (stride, counter) => stride =/= 0.U || counter === 0.U }
+    .reduce(_ && _)
 
   when(advance && allDone) { state := State.idle; }
   when(advance) { incrementCounters(); }

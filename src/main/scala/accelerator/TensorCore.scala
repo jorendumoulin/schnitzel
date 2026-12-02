@@ -64,7 +64,7 @@ class TensorCore(addrWidth: Int, dataWidth: Int, M: Int = 4, N: Int = 4, K: Int 
   cStreamer.io.config := csrVals.cStreamerConfig
   cStreamer.io.spatialDimMask := VecInit(Seq.fill(cports.length)(true.B))
   cStreamer.io.start := csrItf.io.start
-  cStreamer.io.dir := StreamerDir.readWrite
+  cStreamer.io.dir := StreamerDir.readWriteFresh // matmul writes a fresh output: the K reduction starts from zero
   val cMat = cStreamer.io.readData.bits.asTypeOf(Vec(M, Vec(N, SInt(32.W))))
 
   // Produce output result:
