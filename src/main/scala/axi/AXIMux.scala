@@ -1,12 +1,12 @@
 package axi
 
 import chisel3._
-import chisel3.util.{Cat, RRArbiter, log2Up}
+import chisel3.util.{Cat, RRArbiter, log2Ceil}
 
 // Convenience constructor: derives outCfg by widening inCfg's idWidth by log2Ceil(numIns).
 object AXIMux {
   def apply(cfg: AXIConfig, numIns: Int): AXIMux =
-    new AXIMux(cfg, cfg.copy(idWidth = cfg.idWidth + log2Up(numIns)), numIns)
+    new AXIMux(cfg, cfg.copy(idWidth = cfg.idWidth + log2Ceil(numIns)), numIns)
 
   /** Instantiate an AXIMux from a Seq of master bundles and one slave bundle,
     * taking their AXIConfigs and wiring both sides. The slave bundle's idWidth
@@ -40,8 +40,8 @@ class AXIMux(inCfg: AXIConfig, outCfg: AXIConfig, numIns: Int) extends Module {
 
   require(numIns >= 1, "numIns must be at least 1")
   require(
-    outCfg.idWidth == inCfg.idWidth + log2Up(numIns),
-    s"outCfg.idWidth (${outCfg.idWidth}) must equal inCfg.idWidth (${inCfg.idWidth}) + log2Ceil(numIns) (${log2Up(numIns)})"
+    outCfg.idWidth == inCfg.idWidth + log2Ceil(numIns),
+    s"outCfg.idWidth (${outCfg.idWidth}) must equal inCfg.idWidth (${inCfg.idWidth}) + log2Ceil(numIns) (${log2Ceil(numIns)})"
   )
 
   val io = IO(new Bundle {
@@ -49,7 +49,7 @@ class AXIMux(inCfg: AXIConfig, outCfg: AXIConfig, numIns: Int) extends Module {
     val out = new AXIBundle(outCfg);
   })
 
-  val idxBits = log2Up(numIns)
+  val idxBits = log2Ceil(numIns)
 
   // AR channel: round-robin arbitration between masters, prepend master index to ID
   val arArb = Module(new RRArbiter(new ARChan(inCfg), numIns))
@@ -58,7 +58,7 @@ class AXIMux(inCfg: AXIConfig, outCfg: AXIConfig, numIns: Int) extends Module {
   io.out.ar.bits.id := Cat(arArb.io.chosen, arArb.io.out.bits.id)
 
   // R channel: route response back to original master using upper ID bits (no FIFO needed)
-  val rSel = io.out.r.bits.id(outCfg.idWidth - 1, inCfg.idWidth)
+  val rSel = io.out.r.bits.id >> inCfg.idWidth
 
   io.out.r.ready := false.B
   for (i <- 0 until numIns) {
@@ -99,7 +99,7 @@ class AXIMux(inCfg: AXIConfig, outCfg: AXIConfig, numIns: Int) extends Module {
   when(io.out.w.fire && io.out.w.bits.last) { wPending := false.B };
 
   // B channel: route response back to original master using upper ID bits (no FIFO needed)
-  val bSel = io.out.b.bits.id(outCfg.idWidth - 1, inCfg.idWidth)
+  val bSel = io.out.b.bits.id >> inCfg.idWidth
 
   io.out.b.ready := false.B
   for (i <- 0 until numIns) {
