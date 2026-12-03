@@ -62,7 +62,11 @@ module ibex_wrapper (
       .RV32E(0),
       .RV32M(ibex_pkg::RV32MFast),
       .RV32B(ibex_pkg::RV32BNone),
+`ifdef FPGA
+      .RegFile(ibex_pkg::RegFileFPGA),
+`else
       .RegFile(ibex_pkg::RegFileFF),
+`endif
       .BranchTargetALU(0),
       .WritebackStage(0),
       .ICache(0),
