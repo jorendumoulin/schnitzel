@@ -3,22 +3,22 @@ from dataclasses import dataclass
 from typing import cast
 
 from xdsl.context import Context
-from xdsl.dialects.arith import ConstantOp, DivUIOp, MuliOp
+from xdsl.dialects.arith import AddiOp, ConstantOp, DivUIOp, MuliOp
 from xdsl.dialects.builtin import (
     DYNAMIC_INDEX,
     FixedBitwidthType,
     IndexType,
     MemRefType,
     ModuleOp,
+    ShapedType,
     i32,
 )
 from xdsl.dialects.memref import (
     CopyOp,
     DimOp,
-    ExtractAlignedPointerAsIndexOp,
 )
 from xdsl.ir import Block, Operation, Region, SSAValue
-from xdsl.parser import NoneAttr, StringAttr
+from xdsl.parser import NoneAttr, StridedLayoutAttr, StringAttr
 from xdsl.passes import ModulePass
 from xdsl.pattern_rewriter import (
     PatternRewriter,
@@ -39,6 +39,7 @@ from snaxc.hw.system import Cluster, System
 from snaxc.ir.tsl.stride import Stride
 from snaxc.ir.tsl.tiled_stride import TiledStride
 from snaxc.ir.tsl.tiled_strided_layout import TiledStridedLayout
+from snaxc.util.subviews import base_pointer
 
 
 def find_dma(system: System, source: StringAttr, dest: StringAttr) -> tuple[Dma, bool] | None:
@@ -47,6 +48,15 @@ def find_dma(system: System, source: StringAttr, dest: StringAttr) -> tuple[Dma,
     Returns the accelerator object and a bool whether to swap source / destination,
     or None if no DMA engine is reachable from either memory.
     """
+
+    # The DMA has two ports: one addresses TCDM, the other AXI. A copy whose ends are in
+    # the *same* memory has no such split, and pretending otherwise programs the AXI port
+    # with a TCDM address -- which reads as a transfer that happened and data that did not
+    # move. A relayout inside L1 is exactly this case, and it is what a fused block wants
+    # when one accelerator writes a tiled layout another reads flat. Leave it for the
+    # scalar lowering, which is slow but correct.
+    if source == dest:
+        return None
 
     def get_dma_acc(mem: StringAttr) -> Dma | None:
         memory = system.find_mem(mem)
@@ -98,9 +108,10 @@ class CopyToDmaPattern(RewritePattern):
             return
         dma, reverse_ops = result
 
-        # Extract source and destination pointers
-        source_ptr_op = ExtractAlignedPointerAsIndexOp.get(op.source)
-        dest_ptr_op = ExtractAlignedPointerAsIndexOp.get(op.destination)
+        # Extract source and destination pointers, past any subview offsets.
+        pointer_ops: list[Operation] = []
+        source_ptr_op = base_pointer(op.source, pointer_ops)
+        dest_ptr_op = base_pointer(op.destination, pointer_ops)
 
         # DMA hardware: streamer[0]=TCDM (local), streamer[1]=AXI (remote).
         # The dir flag controls transfer direction (0=AXI→TCDM, 1=TCDM→AXI).
@@ -116,14 +127,33 @@ class CopyToDmaPattern(RewritePattern):
 
         # Determine streamer patterns:
         dynamic_operands: Sequence[Operation | SSAValue]
-        has_static_layout = isinstance(op.source.type.layout, TiledStridedLayoutAttr) or isinstance(
-            op.destination.type.layout, TiledStridedLayoutAttr
-        )
+
+        # Use the spatial/temporal transform path only for genuinely *strided* (tiled,
+        # non-dense) layouts. A dense (contiguous, gap-free) tiled layout — e.g. a row-major
+        # operand the accelerator streams — is just a flat transfer, so route it to the 1-D
+        # path below.
+        def _is_dense(memref_type: MemRefType[FixedBitwidthType]) -> bool:
+            layout = memref_type.layout
+
+            if isinstance(layout, NoneAttr):
+                # no layout means dense
+                return True
+
+            if isinstance(layout, StridedLayoutAttr):
+                return list(layout.get_strides()) == list(ShapedType.strides_for_shape(memref_type.get_shape()))
+
+            if isinstance(layout, TiledStridedLayoutAttr):
+                return layout.data.is_dense() and not any(len(ts.strides) > 1 for ts in layout.data.tstrides)
+
+            # failsafe, if we don't understand the layout, assume it's not dense
+            return False
+
+        is_dense_transfer = _is_dense(op.source.type) and _is_dense(op.destination.type)
         if DYNAMIC_INDEX in op.source.type.get_shape():
             if op.source.type.layout != NoneAttr() or op.destination.type.layout != NoneAttr():
                 raise NotImplementedError("Transformations not supported for dynamic transfers")
             tcdm_pattern, axi_pattern, dynamic_operands = self.dynamic_1d_patterns(op, rewriter, dma, element_type)
-        elif has_static_layout:
+        elif not is_dense_transfer:
             tcdm_pattern, axi_pattern = self.static_transform_pattern(op, rewriter, dma, element_type, reverse_ops)
             dynamic_operands = []
         else:
@@ -139,15 +169,15 @@ class CopyToDmaPattern(RewritePattern):
         # Now create streaming region op:
         # inputs[0] → streamer[0] (TCDM), outputs[0] → streamer[1] (AXI)
         new_op = StreamingRegionOp(
-            inputs=[tcdm_ptr_op.aligned_pointer],
-            outputs=[axi_ptr_op.aligned_pointer],
+            inputs=[tcdm_ptr_op],
+            outputs=[axi_ptr_op],
             stride_patterns=(tcdm_pattern, axi_pattern),
             dynamic_operands=dynamic_operands,
             accelerator=dma.name,
             body=Region(Block([dir_val, dir_op])),
         )
 
-        rewriter.replace_op(op, (source_ptr_op, dest_ptr_op, new_op))  # both ptr ops needed for their SSA values
+        rewriter.replace_op(op, (*pointer_ops, new_op))
 
     def dynamic_1d_patterns(
         self, op: CopyOp, rewriter: PatternRewriter, dma: Dma, element_type: FixedBitwidthType
@@ -161,10 +191,14 @@ class CopyToDmaPattern(RewritePattern):
             dim_op = DimOp.from_source_and_index(op.source, const_op.result)
             total_size_op = MuliOp(total_size_op.result, dim_op.result, IndexType())
             rewriter.insert_op((const_op, dim_op, total_size_op), InsertPoint.before(op))
-        # Divide this by the size of the streamer to find the required temporal stride:
-        const_op = ConstantOp.from_int_and_width(dma.tcdm.full_width, IndexType())
-        total_size_op = DivUIOp(total_size_op.result, const_op.result, IndexType())
-        rewriter.insert_op((const_op, total_size_op), InsertPoint.before(op))
+        # Divide by the streamer width to get the temporal bound, rounding up: a
+        # transfer smaller than one full streamer width must still move 1 unit, not 0.
+        # ceil(a/b) = (a + b - 1) / b.
+        width_op = ConstantOp.from_int_and_width(dma.tcdm.full_width, IndexType())
+        bias_op = ConstantOp.from_int_and_width(dma.tcdm.full_width - 1, IndexType())
+        num_op = AddiOp(total_size_op.result, bias_op.result, IndexType())
+        total_size_op = DivUIOp(num_op.result, width_op.result, IndexType())
+        rewriter.insert_op((width_op, bias_op, num_op, total_size_op), InsertPoint.before(op))
         # Create simple stride patterns:
         # Unused temporal dims get bound=0 (hardware skips them)
         tcdm_pattern = StridePattern(
@@ -195,6 +229,14 @@ class CopyToDmaPattern(RewritePattern):
         tcdm_layout = tcdm_op.type.layout
 
         # construct tiled strided layouts with equal tile size
+        if not isinstance(tcdm_layout, TiledStridedLayoutAttr) and not isinstance(
+            axi_layout, TiledStridedLayoutAttr
+        ):
+            assert isa(tcdm_strides := tcdm_op.type.get_strides(), Sequence[int])
+            assert isa(axi_strides := axi_op.type.get_strides(), Sequence[int])
+            bounds: list[list[int | None]] = [[extent] for extent in tcdm_op.type.get_shape()]
+            tcdm_layout = TiledStridedLayoutAttr(TiledStridedLayout.from_strides(tcdm_strides, bounds, 0))
+            axi_layout = TiledStridedLayoutAttr(TiledStridedLayout.from_strides(axi_strides, bounds, 0))
         if not isinstance(tcdm_layout, TiledStridedLayoutAttr):
             assert isa(strides := tcdm_op.type.get_strides(), Sequence[int])
             assert isinstance(axi_layout, TiledStridedLayoutAttr)
@@ -209,6 +251,7 @@ class CopyToDmaPattern(RewritePattern):
             )
 
         # extract stride pairs
+        assert tcdm_layout.data.equal_tile_bounds(axi_layout.data)
         tcdm_strides = tuple(x for _, _, x in tcdm_layout.data)
         axi_strides = tuple(x for _, _, x in axi_layout.data)
 
@@ -218,13 +261,37 @@ class CopyToDmaPattern(RewritePattern):
         axi_strides = tuple(Stride(cast(int, x.step) * element_type.size, x.bound) for x in axi_strides)
         axi_strides += (Stride(1, element_type.size),)
 
-        # order by axi strides
-        sorted_strides = sorted(zip(tcdm_strides, axi_strides), key=lambda x: x[1].step or 0, reverse=True)
-        tcdm_tiled_stride = TiledStride([x[0] for x in sorted_strides])
-        axi_tiled_stride = TiledStride([x[1] for x in sorted_strides])
+        # order by axi strides, so we can hopefully form continuous AXI words
+        axi_order = sorted(zip(tcdm_strides, axi_strides), key=lambda x: x[1].step or 0, reverse=True)
+        tcdm_canonical = TiledStride([x[0] for x in axi_order]).canonicalize()
+        axi_canonical = TiledStride([x[1] for x in axi_order]).canonicalize()
+
+        # split off one axis that matches the DMA access width
+        axi_canonical = axi_canonical.resample((dma.axi.access_width,))
+        assert axi_canonical.strides[-1].step == 1
+
+        # match dims, so we can sort and manipulate both together
+        dims = matching_dims(tcdm_canonical.strides, axi_canonical.strides)
+
+        # split dims into inner (within one axi beat) and outer (across axi beats)
+        split_index = None
+        split_prod = 1
+        for i in reversed(range(len(dims))):
+            split_prod *= cast(int, dims[i][0].bound)
+            if split_prod == dma.axi.access_width:
+                split_index = i
+                break
+        assert split_index is not None
+        dims_outer = dims[:split_index]
+        dims_inner = dims[split_index:]
+
+        # sort dims by tcdm, to hopefully get mostly contiguous transfers, reducing bank conflicts no
+        dims_outer_sorted = sorted(dims_outer, key=lambda x: x[0].step or 0, reverse=True)
+        dims_sorted = dims_outer_sorted + dims_inner
+        tcdm_tiled_stride = TiledStride([x[0] for x in dims_sorted])
+        axi_tiled_stride = TiledStride([x[1] for x in dims_sorted])
 
         # resample to spatial bounds of the streamers and create stride patterns
-
         def create_stride_pattern(streamer: Streamer, strides: list[Stride]):
             # innermost stride is the inherent access width
             assert len(strides) > 1
@@ -261,6 +328,36 @@ class CopyToDmaPattern(RewritePattern):
         axi_pattern = create_stride_pattern(dma.axi, axi_tiled_stride.strides)
 
         return tcdm_pattern, axi_pattern
+
+
+def matching_dims(left_strides: list[Stride], right_strides: list[Stride]) -> list[tuple[Stride, Stride]]:
+    """
+    Match up two sets of dimensions such that each dim has matching bounds, using as few dims as possible.
+    Dimensions are split up as necessary.
+    """
+    left_strides, right_strides = list(left_strides), list(right_strides)
+    result: list[tuple[Stride, Stride]] = []
+
+    while left_strides and right_strides:
+        left, right = left_strides.pop(), right_strides.pop()
+
+        # figure out the lowest bound
+        left_bound, right_bound = cast(int, left.bound), cast(int, right.bound)
+        bound = min(left_bound, right_bound)
+        assert left_bound % bound == 0 and right_bound % bound == 0
+
+        # append axis to the result
+        result.append((Stride(left.step, bound), Stride(right.step, bound)))
+
+        # push the remainder back
+        if left_bound > bound:
+            left_strides.append(Stride(cast(int, left.step) * bound, left_bound // bound))
+        if right_bound > bound:
+            right_strides.append(Stride(cast(int, right.step) * bound, right_bound // bound))
+
+    assert not left_strides and not right_strides
+    result.reverse()
+    return result
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,7 @@ import chisel3.util.Decoupled
 import streamer.StreamerDir.read
 import chisel3.util.RRArbiter
 
-class AxiToMem(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
+class AxiToMem(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig, maxInFlight: Int = 1) extends Module {
 
   val io = IO(new Bundle {
     val mem = new DecoupledBusIO(addrWidth, dataWidth);
@@ -21,7 +21,7 @@ class AxiToMem(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Mod
   }
 
   // Arbitrate between reads and writes.
-  val arbiter = Module(new RRArbiter(new Meta, 2))
+  val arbiter = Module(new RRArbiter(new Meta, 2, initLastGrant = true))
 
   // Handle reads
   val read_meta = arbiter.io.in(0)
@@ -93,16 +93,20 @@ class AxiToMem(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Mod
   }
 
   val meta = arbiter.io.out
-  val metaReg = Reg(new Meta)
-  when(meta.fire) { metaReg := meta.bits }
+  // the requests whose responses are still to come, in order
+  val inFlight = Module(new Queue(new Meta, maxInFlight, pipe = true))
+  inFlight.io.enq.bits := meta.bits
+  inFlight.io.enq.valid := meta.valid && io.mem.req.ready
+  inFlight.io.deq.ready := io.mem.rsp.fire
+  val pending = inFlight.io.deq.bits
 
   // Create memory requests
   io.mem.req.bits.addr := meta.bits.a.addr;
   io.mem.req.bits.wen := meta.bits.write;
   io.mem.req.bits.ben := io.axi.w.bits.strb;
   io.mem.req.bits.wdata := io.axi.w.bits.data;
-  io.mem.req.valid := meta.valid
-  meta.ready := io.mem.req.ready
+  io.mem.req.valid := meta.valid && inFlight.io.enq.ready
+  meta.ready := io.mem.req.ready && inFlight.io.enq.ready
 
   // By default, always ready to receive response
   io.mem.rsp.ready := true.B
@@ -111,17 +115,17 @@ class AxiToMem(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Mod
   io.axi.r.bits.data := io.mem.rsp.bits.data
   io.axi.r.bits.user := 0.U
   io.axi.r.bits.resp := 0.U
-  io.axi.r.bits.id := metaReg.a.id
-  io.axi.r.bits.last := metaReg.last
-  io.axi.r.valid := io.mem.rsp.valid && ~metaReg.write
-  when(~metaReg.write) { io.mem.rsp.ready := io.axi.r.ready }
+  io.axi.r.bits.id := pending.a.id
+  io.axi.r.bits.last := pending.last
+  io.axi.r.valid := io.mem.rsp.valid && ~pending.write
+  when(~pending.write) { io.mem.rsp.ready := io.axi.r.ready }
 
   // Create B responses
-  io.axi.b.bits.id := metaReg.a.id
+  io.axi.b.bits.id := pending.a.id
   io.axi.b.bits.user := 0.U
   io.axi.b.bits.resp := 0.U
-  io.axi.b.valid := io.mem.rsp.valid && metaReg.write && metaReg.last
-  when(metaReg.write && metaReg.last) { io.mem.rsp.ready := io.axi.b.ready }
+  io.axi.b.valid := io.mem.rsp.valid && pending.write && pending.last
+  when(pending.write && pending.last) { io.mem.rsp.ready := io.axi.b.ready }
 
 }
 
@@ -130,9 +134,9 @@ object AxiToMem {
   /** Instantiate an [[AxiToMem]] adapter and wire its `axi` side to `axi` and
     * its `mem` side to `mem`. Widths are derived from `axi.cfg`.
     */
-  def apply(axi: AXIBundle, mem: DecoupledBusIO): AxiToMem = {
+  def apply(axi: AXIBundle, mem: DecoupledBusIO, maxInFlight: Int = 1): AxiToMem = {
     val m = Module(
-      new AxiToMem(addrWidth = axi.cfg.addrWidth, dataWidth = axi.cfg.dataWidth, axiConfig = axi.cfg)
+      new AxiToMem(addrWidth = axi.cfg.addrWidth, dataWidth = axi.cfg.dataWidth, axiConfig = axi.cfg, maxInFlight)
     )
     m.io.axi <> axi
     m.io.mem <> mem

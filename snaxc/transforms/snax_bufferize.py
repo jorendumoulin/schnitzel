@@ -22,7 +22,8 @@ class SnaxBufferize(ModulePass):
         arguments=(
             "--empty-tensor-to-alloc-tensor",
             "--one-shot-bufferize=bufferize-function-boundaries allow-return-allocs-from-loops allow-unknown-ops"
-            + " function-boundary-type-conversion=identity-layout-map",
+            + " function-boundary-type-conversion=identity-layout-map"
+            + " unknown-type-conversion=identity-layout-map",
             "--mlir-print-op-generic",
             "--mlir-print-local-scope",
             "--allow-unregistered-dialect",

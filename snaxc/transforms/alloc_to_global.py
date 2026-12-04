@@ -9,19 +9,30 @@ from xdsl.pattern_rewriter import (
     RewritePattern,
     op_type_rewrite_pattern,
 )
-from xdsl.traits import IsTerminator, SymbolTable
+from xdsl.traits import SymbolTable
+
 from xdsl.utils.hints import isa
 
 
 class AllocToGlobal(RewritePattern):
     """
-    Convert memref allocs to empty statically scheduled memref globals
+    Convert memref allocs to empty statically scheduled memref globals.
 
-    Will only apply to allocs without a specified memory space that
-    are used in a terminator operation such as a func.return.
+    Applies to every alloc without a specified memory space. There is no allocator in a
+    bare-metal binary, so an alloc that survives this pass lowers to a `malloc` that returns
+    nothing usable -- the buffer reads as zeros and the kernel writing it appears to have
+    done nothing.
 
-    Warning: using this pattern multiple times in a lowering flow may lead
-    to over
+    This used to convert only allocs used by a terminator, i.e. buffers the function
+    returns. That was enough while every generated function computed one thing and returned
+    it, and silently wrong as soon as one had an *internal* temporary: a fused block whose
+    intermediates stay inside the function had its accelerator results land in an
+    unallocated buffer, and it produced zeros with no diagnostic. Allocs that do carry a
+    memory space are left alone -- those have a real allocator (see the L1 allocation
+    passes) and must not become globals.
+
+    An alloc inside a loop becomes one global reused across iterations, which is what a
+    stack slot would do: each iteration's use completes before the next begins.
     """
 
     # keep track of index to give memref globals a name
@@ -29,10 +40,8 @@ class AllocToGlobal(RewritePattern):
 
     @op_type_rewrite_pattern
     def match_and_rewrite(self, op: memref.AllocOp, rewriter: PatternRewriter):
-        # check if it is used in a terminator operation
-        if not any(use.operation.has_trait(IsTerminator) for use in op.memref.uses):
-            return
-        # check if layout attribute is not set
+        # Allocs carrying a memory space belong to a real allocator (snax-allocate places
+        # the L1 ones in TCDM), not here.
         if op.memref.type.memory_space != builtin.NoneAttr():
             return
 
@@ -64,6 +73,7 @@ class AllocToGlobal(RewritePattern):
             initial_value=builtin.DenseIntOrFPElementsAttr.from_list(
                 builtin.TensorType(memref_type.element_type, memref_type.get_shape()), [77]
             ),
+            alignment=op.alignment,
         )
         SymbolTable.insert_or_update(module_op, memref_global)
 

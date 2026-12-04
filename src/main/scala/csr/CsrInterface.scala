@@ -26,16 +26,17 @@ class CsrInterface(numRegisters: Int, baseAddr: Int) extends Module {
   // Send start signal / set barrier
   val isSyncAddr = io.csr.req.bits.addr === (baseAddr + numRegisters).U
 
+  val start = WireDefault(false.B)
+  io.start := RegNext(start, false.B)
+
   // If the accelerator is done, and the CSR request is valid for the special register
-  when(io.done && io.csr.req.valid && isSyncAddr) {
+  when(io.done && !io.start && io.csr.req.valid && isSyncAddr) {
     // Don't stall the CPU
     io.csr.req.ready := true.B;
     // start the accelerator if the written data is exactly 0x01
-    io.start := io.csr.req.bits.wdata === 1.U;
+    start := io.csr.req.bits.wdata === 1.U;
   }.otherwise {
     // If the accelerator is not done, and the CSR request is valid for the special register
-    // Don't signal a start
-    io.start := false.B;
     // stall the CPU
     io.csr.req.ready := false.B;
   }
@@ -55,8 +56,8 @@ class CsrInterface(numRegisters: Int, baseAddr: Int) extends Module {
       // Store the value in the ShadowRegister
       shadowReg := io.csr.req.bits.wdata
     }
-    // Upon io.start, commit all shadowregisters to the valueregisters
-    when(io.start) { valueReg := shadowReg }
+    // Upon start, commit all shadowregisters to the valueregisters
+    when(start) { valueReg := shadowReg }
   }
 
 }

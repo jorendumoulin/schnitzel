@@ -9,7 +9,9 @@ import streamer.{AguOutput, AffineAguConfig}
 import core.BusReq
 import streamer.StreamerDir.write
 
-object StreamerDir extends ChiselEnum { val read, write, readWrite = Value }
+// readWrite: accumulate onto what memory already holds.
+// readWriteFresh: the destination is a fresh output; an element's very first visit starts from zero.
+object StreamerDir extends ChiselEnum { val read, write, readWrite, readWriteFresh = Value }
 
 class Streamer(
     affineConfig: AffineAguConfig,
@@ -52,8 +54,12 @@ class Streamer(
   dontTouch(laneEnabled)
 
   // Step 1: Turn result from AGU into read + write requests
-  val readReq = agu.io.addrs.bits.isFirst && (io.dir === StreamerDir.read || io.dir === StreamerDir.readWrite);
-  val writeReq = agu.io.addrs.bits.isLast && (io.dir === StreamerDir.write || io.dir === StreamerDir.readWrite);
+  // readWriteFresh: the read on an element's very first visit is answered with zero instead of going
+  // to the TCDM; reads on later visits (partial sums, when not output-stationary) still go to memory.
+  val seedZero = io.dir === StreamerDir.readWriteFresh && agu.io.addrs.bits.isUniqueFirst
+  val isRW = io.dir === StreamerDir.readWrite || io.dir === StreamerDir.readWriteFresh
+  val readReq = agu.io.addrs.bits.isFirst && (io.dir === StreamerDir.read || isRW);
+  val writeReq = agu.io.addrs.bits.isLast && (io.dir === StreamerDir.write || isRW);
   dontTouch(readReq)
   dontTouch(agu.io)
   dontTouch(writeReq)
@@ -63,11 +69,18 @@ class Streamer(
 
   // read queues:
   val readReqQueues = (0 until affineConfig.numPorts).map { i =>
-    val queue = Module(new Queue(UInt(affineConfig.addrWidth.W), queueDepth))
-    queue.io.enq.bits := agu.io.addrs.bits.addrs(i)
-    // can enqueue read request if it is valid, if both read and write, also wait for write queues
-    queue.io.enq.valid :=
-      agu.io.addrs.valid && readReq && readQueuesReady && (!writeReq || writeQueuesReady) && laneEnabled(i);
+    val queue = Module(
+      new Queue(
+        new Bundle {
+          val addr = UInt(affineConfig.addrWidth.W)
+          val zero = Bool() // answer with zero, don't access the TCDM
+        },
+        queueDepth
+      )
+    )
+    queue.io.enq.bits.addr := agu.io.addrs.bits.addrs(i)
+    queue.io.enq.bits.zero := seedZero
+    queue.io.enq.valid := agu.io.addrs.fire && readReq && laneEnabled(i);
     queue
   }
   readQueuesReady := readReqQueues.map { q => q.io.enq.ready }.reduce(_ && _);
@@ -76,9 +89,7 @@ class Streamer(
   val writeReqQueues = (0 until affineConfig.numPorts).map { i =>
     val queue = Module(new Queue(UInt(affineConfig.addrWidth.W), queueDepth))
     queue.io.enq.bits := agu.io.addrs.bits.addrs(i)
-    // can enqueue write request if it is valid, if both read and write, also wait for read queues
-    queue.io.enq.valid :=
-      agu.io.addrs.valid && writeReq && writeQueuesReady && (!readReq || readQueuesReady) && laneEnabled(i);
+    queue.io.enq.valid := agu.io.addrs.fire && writeReq && laneEnabled(i);
     queue
   }
   writeQueuesReady := writeReqQueues.map { q => q.io.enq.ready }.reduce(_ && _);
@@ -110,15 +121,6 @@ class Streamer(
     )
     queue.io.enq.bits.addr := writeReqQueues(i).io.deq.bits
     queue.io.enq.bits.data := writeVec(i)
-    queue.io.enq.valid :=
-      // We are writing the last element
-      isLastQueue.io.deq.bits && isLastQueue.io.deq.valid &&
-        // A write address is available
-        writeReqQueues(i).io.deq.valid &&
-        // Write data is available
-        io.writeData.valid &&
-        // Lane is enabled
-        laneEnabled(i)
 
     writeReqQueues(i).io.deq.ready := queue.io.enq.fire
     queue
@@ -126,6 +128,17 @@ class Streamer(
   val writeDataQueuesReady = writeDataQueues.map { q => q.io.enq.ready }.reduce(_ && _);
   val writeDataQueuesFire =
     writeDataQueues.zipWithIndex.map { case (q, i) => q.io.enq.fire || ~laneEnabled(i) }.reduce(_ && _);
+
+  // Only accept writes if all addresses are ready.
+  val writeAddrsReady = writeReqQueues.zipWithIndex
+    .map { case (q, i) => q.io.deq.valid || ~laneEnabled(i) }
+    .reduce(_ && _)
+  val writeBeatAccepted =
+    isLastQueue.io.deq.bits && isLastQueue.io.deq.valid &&
+      io.writeData.valid && writeAddrsReady && writeDataQueuesReady
+  writeDataQueues.zipWithIndex.foreach { case (q, i) =>
+    q.io.enq.valid := writeBeatAccepted && laneEnabled(i)
+  }
 
   // Other writes go into the bypass buffer
   val bypassBuffer = Module(new Queue(Vec(affineConfig.numPorts, UInt(dataWidth.W)), 1, pipe = true))
@@ -139,7 +152,7 @@ class Streamer(
   // Ready for new data:
   when(isLastQueue.io.deq.valid) {
     when(isLastQueue.io.deq.bits) {
-      io.writeData.ready := writeDataQueuesReady
+      io.writeData.ready := writeDataQueuesReady && writeAddrsReady
     }.otherwise {
       // In this case, write data to the bypass buffer.
       // Coupling the ready signals creates a combinational loop.
@@ -153,7 +166,7 @@ class Streamer(
     }
   }.otherwise { io.writeData.ready := false.B }
 
-  when(io.dir === StreamerDir.readWrite) {
+  when(isRW) {
     isLastQueue.io.deq.ready := bypassBuffer.io.enq.fire || writeDataQueuesFire
   }
 
@@ -164,14 +177,14 @@ class Streamer(
   dontTouch(roomForRsp)
 
   val reqArbiters = (0 until affineConfig.numPorts).map { i =>
-    val reqArbiter = Module(new RRArbiter(new BusReq(affineConfig.addrWidth, dataWidth), 2))
+    val reqArbiter = Module(new RRArbiter(new BusReq(affineConfig.addrWidth, dataWidth), 2, initLastGrant = true))
     // Attach each arbiters output to the req part of a TCDM port
     io.tcdmReqs(i).req <> reqArbiter.io.out
 
     // Read requests:
     readReqQueues(i).io.deq.ready := reqArbiter.io.in(0).fire
-    reqArbiter.io.in(0).valid := readReqQueues(i).io.deq.valid && roomForRsp(i)
-    reqArbiter.io.in(0).bits.addr := readReqQueues(i).io.deq.bits
+    reqArbiter.io.in(0).valid := readReqQueues(i).io.deq.valid && roomForRsp(i) && !readReqQueues(i).io.deq.bits.zero
+    reqArbiter.io.in(0).bits.addr := readReqQueues(i).io.deq.bits.addr
     reqArbiter.io.in(0).bits.wdata := DontCare
     reqArbiter.io.in(0).bits.wen := false.B;
     reqArbiter.io.in(0).bits.ben := VecInit(Seq.fill(dataWidth / 8)(true.B)).asUInt
@@ -191,12 +204,16 @@ class Streamer(
 
   // only collect read requests
   val readPending = (0 until affineConfig.numPorts).map { i =>
-    RegNext(io.tcdmReqs(i).req.fire && ~io.tcdmReqs(i).req.bits.wen)
+    RegNext(io.tcdmReqs(i).req.fire && ~io.tcdmReqs(i).req.bits.wen, false.B)
   }
   val rspQueues = (0 until affineConfig.numPorts).map { i =>
     val rspQueue = Module(new Queue(UInt(dataWidth.W), queueDepth))
-    rspQueue.io.enq.bits := io.tcdmReqs(i).rsp.bits.data
-    rspQueue.io.enq.valid := io.tcdmReqs(i).rsp.valid && readPending(i)
+    // A zero request at the head is answered locally, but only once no real read is in flight,
+    // so it cannot overtake an earlier response or collide with it on the queue input.
+    val zeroRsp = readReqQueues(i).io.deq.valid && readReqQueues(i).io.deq.bits.zero && !readPending(i) && roomForRsp(i)
+    rspQueue.io.enq.bits := Mux(zeroRsp, 0.U, io.tcdmReqs(i).rsp.bits.data)
+    rspQueue.io.enq.valid := zeroRsp || (io.tcdmReqs(i).rsp.valid && readPending(i))
+    when(readReqQueues(i).io.deq.bits.zero) { readReqQueues(i).io.deq.ready := zeroRsp && rspQueue.io.enq.ready }
     // We should always be ready for a tcdm response
     io.tcdmReqs(i).rsp.ready := true.B
     // Check to make sure:

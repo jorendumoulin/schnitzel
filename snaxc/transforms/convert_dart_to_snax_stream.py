@@ -18,11 +18,12 @@ from xdsl.utils.hints import isa
 from snaxc.dialects import dart, snax_stream
 from snaxc.dialects.accfg import SetupOp
 from snaxc.hw import AccContext
-from snaxc.hw.accelerators.tensorcore import TensorCore
+from snaxc.hw.templated_accelerator import TemplatedAccelerator
 from snaxc.hw.streamers.streamers import Streamer
 from snaxc.ir.dart.affine_transform import AffineTransform
 from snaxc.ir.tsl.stride import Stride
 from snaxc.ir.tsl.tiled_stride import TiledStride
+from snaxc.hw.accelerators.alu_ops import carry
 
 
 @dataclass
@@ -39,7 +40,7 @@ class ConvertStreamToSnaxStreamPattern(RewritePattern):
     def match_and_rewrite(self, op: dart.AccessPatternOp, rewriter: PatternRewriter):
         assert op.accelerator
         accelerator = self.ctx.system.find_accelerator(op.accelerator)
-        assert isinstance(accelerator, TensorCore)
+        assert isinstance(accelerator, TemplatedAccelerator)
         template = accelerator.get_template(op)
         streamers = accelerator.streamers
 
@@ -126,7 +127,9 @@ class ConvertStreamToSnaxStreamPattern(RewritePattern):
                 return snax_stream.StridePattern(
                     upper_bounds=temporal_bounds[::-1] + [1] * (streamer.temporal_dim - len(temporal_bounds)),
                     temporal_strides=temporal_strides[::-1] + [0] * (streamer.temporal_dim - len(temporal_strides)),
-                    spatial_strides=spatial_strides,
+                    # Reverse spatial strides: snax_stream takes innermost->outermost instead
+                    # of the current outermost -> innermost
+                    spatial_strides=spatial_strides[::-1],
                 )
 
             snax_stride_patterns.append(create_stride_pattern(streamers[operand], stride_list))
@@ -145,6 +148,13 @@ class ConvertStreamToSnaxStreamPattern(RewritePattern):
         new_body = Region(Block(bops))
 
         # now create snax_streaming region op
+        # Accelerator-specific adjustment, after scheduling and layout resolution. The
+        # generic derivation describes one beat of the datapath; an accelerator that moves a
+        # different amount per streamer beat than it computes per cycle says so here.
+        adjust = getattr(accelerator, "set_stride_patterns", None)
+        if adjust is not None:
+            snax_stride_patterns = list(adjust(op, snax_stride_patterns))
+
         new_op = snax_stream.StreamingRegionOp(
             inputs=op.inputs,
             outputs=op.outputs,
@@ -153,6 +163,7 @@ class ConvertStreamToSnaxStreamPattern(RewritePattern):
             accelerator=op.accelerator.data,
             body=new_body,
         )
+        carry(op, new_op)
 
         rewriter.replace_op(op, new_op, new_op.results)
 

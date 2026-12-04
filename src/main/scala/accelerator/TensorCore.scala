@@ -46,7 +46,7 @@ class TensorCore(addrWidth: Int, dataWidth: Int, M: Int = 4, N: Int = 4, K: Int 
 
   aStreamer.io.tcdmReqs <> io.aData
   aStreamer.io.config := csrVals.aStreamerConfig
-  aStreamer.io.spatialDimMask := VecInit(Seq.fill(1)(true.B))
+  aStreamer.io.spatialDimMask := VecInit(Seq.fill(aports.length)(true.B))
   aStreamer.io.start := csrItf.io.start
   aStreamer.io.writeData := DontCare
   aStreamer.io.dir := StreamerDir.read
@@ -54,7 +54,7 @@ class TensorCore(addrWidth: Int, dataWidth: Int, M: Int = 4, N: Int = 4, K: Int 
 
   bStreamer.io.tcdmReqs <> io.bData
   bStreamer.io.config := csrVals.bStreamerConfig
-  bStreamer.io.spatialDimMask := VecInit(Seq.fill(1)(true.B))
+  bStreamer.io.spatialDimMask := VecInit(Seq.fill(bports.length)(true.B))
   bStreamer.io.start := csrItf.io.start
   bStreamer.io.writeData := DontCare
   bStreamer.io.dir := StreamerDir.read
@@ -62,9 +62,9 @@ class TensorCore(addrWidth: Int, dataWidth: Int, M: Int = 4, N: Int = 4, K: Int 
 
   cStreamer.io.tcdmReqs <> io.cData
   cStreamer.io.config := csrVals.cStreamerConfig
-  cStreamer.io.spatialDimMask := VecInit(Seq.fill(2)(true.B))
+  cStreamer.io.spatialDimMask := VecInit(Seq.fill(cports.length)(true.B))
   cStreamer.io.start := csrItf.io.start
-  cStreamer.io.dir := StreamerDir.readWrite
+  cStreamer.io.dir := StreamerDir.readWriteFresh // matmul writes a fresh output: the K reduction starts from zero
   val cMat = cStreamer.io.readData.bits.asTypeOf(Vec(M, Vec(N, SInt(32.W))))
 
   // Produce output result:

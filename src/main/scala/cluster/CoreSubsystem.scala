@@ -44,13 +44,14 @@ object CoreSubsystem {
     *                       to AXI instead of TCDM.
     */
   def apply(
-      hartId: Int,
+      hartId: UInt,
       accelerator: CsrIO,
       tcdmDataWidth: Int,
       wideAxiCfg: AXIConfig,
       splitThreshold: Int = 0x10000000
   ): CoreSubsystem = {
-    val core = Module(new Core(hartId))
+    val core = Module(new Core)
+    core.io.hartId := hartId
 
     val memMux = Module(new MemDemux(CoreConfig.addrWidth, CoreConfig.dataWidth, splitThreshold))
     memMux.io.in <> core.io.dmem
@@ -59,10 +60,12 @@ object CoreSubsystem {
       Module(new MemWidthConverter(CoreConfig.addrWidth, CoreConfig.dataWidth, tcdmDataWidth))
     memWidthConverter.io.in <> memMux.io.outs(1)
 
-    val memToAxi = Module(
-      new DecoupledIOToAXI(CoreConfig.addrWidth, CoreConfig.dataWidth, wideAxiCfg)
-    )
-    memMux.io.outs(0) <> memToAxi.io.bus
+    val axiWidthConverter =
+      Module(new MemWidthConverter(CoreConfig.addrWidth, CoreConfig.dataWidth, wideAxiCfg.dataWidth))
+    axiWidthConverter.io.in <> memMux.io.outs(0)
+
+    val memToAxi = Module(new DecoupledIOToAXI(wideAxiCfg))
+    axiWidthConverter.io.out <> memToAxi.io.bus
 
     val csrDemux = Module(new CsrDemux(3, Seq((0x800L, 0x10L), (0x810L, 0x10L))))
     csrDemux.io.in <> core.io.csr

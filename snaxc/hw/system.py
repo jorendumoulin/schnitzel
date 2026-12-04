@@ -29,6 +29,28 @@ class Accelerator(ABC):
         """Return the CSR address to poll for completion."""
         raise NotImplementedError()
 
+    def streamer_operand_order(self, n_operands: int) -> "Sequence[int]":
+        """For each streamer, which operand's access pattern configures it.
+
+        Usually the identity: operand i drives streamer i. It is not the identity when an
+        accelerator has more streamer ports than the operation has operands -- a unary pass
+        on a three-streamer unit, say. Zipping those positionally would quietly hand the
+        *output* pattern to an input streamer and leave the output streamer unconfigured,
+        which shows up as a stall deep in the hardware rather than as an error.
+        """
+        return tuple(range(n_operands))
+
+    def extra_setup_values(self, op: Operation) -> "Sequence[tuple[str, int]]":
+        """Non-streamer CSR fields this accelerator needs, and their values for this op.
+
+        Most accelerators are configured entirely by their streamers: what to read, from
+        where, in what order. A fixed-function unit is not -- the AluAccelerator also has to
+        be told *which* datapath operation to perform and in what fixed-point format, and
+        those values depend on the operation being lowered rather than on its access
+        pattern. Returning them here keeps the accfg lowering accelerator-agnostic.
+        """
+        return ()
+
     def convert_to_acc_ops(self, op: Operation) -> Sequence[Operation]:
         """
         Lowers the operation op to a sequence of acc_ops.

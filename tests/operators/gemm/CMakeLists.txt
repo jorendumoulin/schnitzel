@@ -38,10 +38,10 @@ set(GENERATED_MLIR ${CMAKE_CURRENT_BINARY_DIR}/gemm.mlir)
 add_custom_command(
     OUTPUT ${GENERATED_MLIR}
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/gemm.py
-            --m ${M} --k ${K} --n ${N}
+            --m ${GEMM_M} --k ${GEMM_K} --n ${GEMM_N}
             -o ${GENERATED_MLIR}
     DEPENDS ${CMAKE_SOURCE_DIR}/gemm.py
-    COMMENT "Generating gemm.mlir (M=${M},K=${K},N=${N})"
+    COMMENT "Generating gemm.mlir (M=${GEMM_M},K=${GEMM_K},N=${GEMM_N})"
 )
 
 add_custom_target(generate_gemm_mlir DEPENDS ${GENERATED_MLIR})

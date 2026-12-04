@@ -18,8 +18,7 @@ import config.AcceleratorConfig
 object DmaDir extends ChiselEnum { val readAxi, writeAxi = Value; }
 
 // DMA instantiates streamer <-> AXI bus
-class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
-
+class Dma(dataWidth: Int, axiConfig: AXIConfig) extends Module {
   // Calculate number of tcdm ports to match axi bandwidth
   val numPorts = axiConfig.dataWidth / dataWidth;
 
@@ -35,7 +34,7 @@ class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
   }
 
   val io = IO(new Bundle {
-    val data = Vec(numPorts, new DecoupledBusIO(addrWidth, dataWidth));
+    val data = Vec(numPorts, new DecoupledBusIO(axiConfig.addrWidth, dataWidth));
     val axi = new AXIBundle(axiConfig)
     val csr = Flipped(new CsrIO)
   })
@@ -47,7 +46,8 @@ class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
   val dir = csrVals.dir(0).asTypeOf(DmaDir())
 
   // Use streamer for tcdm requests
-  val streamer = Module(new Streamer(csrVals.streamerConfig, 3, dataWidth));
+  // Set the streamer depth do the number of ports, to allow us to do any transpose-like operation at full throughput.
+  val streamer = Module(new Streamer(csrVals.streamerConfig, numPorts, dataWidth));
   streamer.io.tcdmReqs <> io.data
   streamer.io.config := csrVals.streamerConfig
   streamer.io.spatialDimMask := VecInit(Seq.fill(csrVals.streamerConfig.spatialDimSizes.length)(true.B))
@@ -58,7 +58,7 @@ class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
   axiAgu.io.config := csrVals.axiStreamerConfig;
   axiAgu.io.start := csrItf.io.start;
 
-  val memToAxi = Module(new DecoupledIOToAXI(addrWidth, axiConfig.dataWidth, axiConfig));
+  val memToAxi = Module(new DecoupledIOToAXI(axiConfig));
   io.axi <> memToAxi.io.axi
   // streamer -> axi
   //
@@ -69,8 +69,8 @@ class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
     memToAxi.io.bus.req.bits.wen := true.B
     memToAxi.io.bus.req.valid := axiAgu.io.addrs.valid && streamer.io.readData.valid
     memToAxi.io.bus.req.bits.wdata := streamer.io.readData.bits
-    axiAgu.io.addrs.ready := memToAxi.io.bus.req.ready
-    streamer.io.readData.ready := true.B;
+    axiAgu.io.addrs.ready := memToAxi.io.bus.req.ready && streamer.io.readData.valid
+    streamer.io.readData.ready := memToAxi.io.bus.req.ready && axiAgu.io.addrs.valid
   }.otherwise { // readAxi, writeTcdm
     memToAxi.io.bus.req.bits.wen := false.B
     memToAxi.io.bus.req.valid := axiAgu.io.addrs.valid
@@ -93,7 +93,10 @@ class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
     streamer.io.dir := StreamerDir.write
   }
 
-  csrItf.io.done := axiAgu.io.done && streamer.io.done
+  // only report done when writes have actually finished
+  val writesInFlight = RegInit(0.U(8.W))
+  writesInFlight := writesInFlight + io.axi.aw.fire.asUInt - io.axi.b.fire.asUInt
+  csrItf.io.done := axiAgu.io.done && streamer.io.done && writesInFlight === 0.U
 
   def getConfig = AcceleratorConfig(
     "dma",
@@ -108,6 +111,6 @@ class Dma(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig) extends Module {
 }
 
 object Dma {
-  def apply(addrWidth: Int, dataWidth: Int, axiConfig: AXIConfig): Dma =
-    Module(new Dma(addrWidth, dataWidth, axiConfig))
+  def apply(dataWidth: Int, axiConfig: AXIConfig): Dma =
+    Module(new Dma(dataWidth, axiConfig))
 }

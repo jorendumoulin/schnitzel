@@ -7,7 +7,7 @@ from xdsl.context import Context
 from xdsl.dialects import arith, builtin, func, memref
 from xdsl.dialects.linalg.ops import GenericOp as LinalgGenericOp
 from xdsl.dialects.memref import MemorySpaceCastOp, SubviewOp
-from xdsl.ir import Attribute, Operation, OpResult
+from xdsl.ir import Attribute, Operation, OpResult, SSAValue
 from xdsl.irdl import Operand
 from xdsl.parser import BytesAttr, DenseIntOrFPElementsAttr, MemRefType
 from xdsl.passes import ModulePass
@@ -104,6 +104,15 @@ def get_source_operand(op: MemorySpaceCastOp | LayoutCast) -> Operand:
     return source_op.source
 
 
+def allocatable_layout(layout: Attribute) -> Attribute:
+    # A fresh allocation starts at its own base, so a layout carrying a dynamic offset or
+    # stride -- which only ever describes a view into something else -- cannot apply to it.
+    if isinstance(layout, builtin.StridedLayoutAttr):
+        if layout.get_offset() is None or any(s is None for s in layout.get_strides()):
+            return builtin.NoneAttr()
+    return layout
+
+
 class DeleteUnusedLayoutCasts(RewritePattern):
     """
     Remove unused layout casts.
@@ -162,6 +171,9 @@ class ApplyLayoutCastSubviewGlobal(RewritePattern):
             return
         # global op can only have one use, this subview:
         if subview.source.uses.get_length() != 1:
+            return
+        # ...and nothing anywhere may write it: see global_is_read_only.
+        if not global_is_read_only(op, const_source.name_):
             return
         global_op = SymbolTable.lookup_symbol(op, const_source.name_)
         if not isinstance(global_op, memref.GlobalOp):
@@ -353,6 +365,49 @@ class ApplyLayoutCastMemrefAlloc(RewritePattern):
         rewriter.erase_op(op)
 
 
+def _reads_only(value: SSAValue) -> bool:
+    """Whether every use of ``value`` only *reads* the memory behind it.
+
+    Conservative by construction: a use counts as read-only only when it can be shown to
+    be one. A view or a cast is followed through to its own uses; a copy is read-only on
+    its source operand and a write on its destination; anything else is assumed to write.
+    """
+    for use in value.uses:
+        user = use.operation
+        if isinstance(user, SubviewOp | MemorySpaceCastOp | LayoutCast):
+            if not _reads_only(user.results[0]):
+                return False
+        elif isinstance(user, memref.CopyOp):
+            if use.index != 0:  # operand 0 is the source; operand 1 is written
+                return False
+        else:
+            return False
+    return True
+
+
+def global_is_read_only(op: Operation, name: builtin.SymbolRefAttr | builtin.StringAttr) -> bool:
+    """Whether the named global is only ever read, anywhere in the module.
+
+    Re-laying-out a global in place is only sound for data nobody writes -- a weight, say.
+    A scratch buffer looks identical at the point of use: `alloc-to-global` turns an
+    internal temporary into a global with a filler initial value, and re-laying *that* out
+    silently changes the layout its producer writes without changing the one its consumer
+    reads. It is not enough to count the uses of a single `memref.get_global`, because the
+    producer reaches the same buffer through a different one.
+    """
+    module = op
+    while not isinstance(module, builtin.ModuleOp):
+        parent = module.parent_op()
+        if parent is None:
+            return False
+        module = parent
+    for candidate in module.walk():
+        if isinstance(candidate, memref.GetGlobalOp) and candidate.name_ == name:
+            if not _reads_only(candidate.memref):
+                return False
+    return True
+
+
 class ApplyLayoutCastMemrefGlobal(RewritePattern):
     """
     If a layout transformation is applied to an memref.global, check that we cannot
@@ -369,6 +424,9 @@ class ApplyLayoutCastMemrefGlobal(RewritePattern):
             return
         # check if it is used in a terminator operation
         if any(use.operation.has_trait(IsTerminator) for use in const_source.memref.uses):
+            return
+        # ...and nothing anywhere may write it: see global_is_read_only.
+        if not global_is_read_only(op, const_source.name_):
             return
         global_op = SymbolTable.lookup_symbol(op, const_source.name_)
         if not isinstance(global_op, memref.GlobalOp):
@@ -507,7 +565,7 @@ class RealizeMemrefCasts(RewritePattern):
             64,  # default 64 alignment
             dest_type.get_shape(),
             dynamic_sizes=dyn_operands,
-            layout=dest_type.layout,
+            layout=allocatable_layout(dest_type.layout),
             memory_space=dest_type.memory_space,
         )
         ops_to_add.append(alloc_op)

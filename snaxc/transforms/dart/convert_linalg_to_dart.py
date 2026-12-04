@@ -15,6 +15,7 @@ from xdsl.pattern_rewriter import (
 from xdsl.rewriter import InsertPoint
 
 from snaxc.dialects import dart
+from snaxc.hw.accelerators.alu_ops import carry
 
 
 # Every output is wrapped as a readWrite carry streamer.
@@ -60,6 +61,9 @@ class StreamifyGenericOpPattern(RewritePattern):
             result_types=op.result_types,
             accelerator=op.library_call,
         )
+        # The vector unit's datapath selector rides along: the body it was read from is
+        # dropped further down the pipeline.
+        carry(op, streaming_region_op)
 
         new_body = streaming_region_op.body.block
 

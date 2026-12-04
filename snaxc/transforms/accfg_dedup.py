@@ -11,7 +11,7 @@ from xdsl.pattern_rewriter import (
     RewritePattern,
     op_type_rewrite_pattern,
 )
-from xdsl.rewriter import InsertPoint
+from xdsl.rewriter import InsertPoint, Rewriter
 from xdsl.traits import is_side_effect_free
 
 from snaxc.dialects import accfg
@@ -19,33 +19,29 @@ from snaxc.inference.helpers import (
     get_initial_value_for_scf_for_lcv,
     val_is_defined_in_block,
 )
-from snaxc.inference.trace_acc_state import all_setup_ops_in_region, infer_state_of
+from snaxc.inference.trace_acc_state import all_setup_ops_in_region, infer_states
 
 
-class SimplifyRedundantSetupCalls(RewritePattern):
-    @op_type_rewrite_pattern
-    def match_and_rewrite(self, op: accfg.SetupOp, rewriter: PatternRewriter, /):
-        # Step 1: Figure out previous state
-        prev_state = infer_state_of(op.in_state) if op.in_state else {}
+def remove_known_fields(module: builtin.ModuleOp) -> None:
+    """
+    Remove every field a setup sets to the value it already has.
 
-        # Step 2: Filter setup parameters to remove calls that set the same value again
-        new_params: list[tuple[str, SSAValue]] = [
-            (name, val) for name, val in op.iter_params() if prev_state.get(name) != val
-        ]
-
-        # Step 4: If all parameters change, do nothing
-        if len(new_params) == len(op.param_names):
-            return
-
-        # Step 5: Replace matched op with reduced version
-        rewriter.replace_op(
-            op,
-            accfg.SetupOp(
-                {param: val for param, val in new_params},
-                op.accelerator,
-                op.in_state,
-            ),
-        )
+    The states are inferred once, up front. Removing such a field leaves every state as it
+    was, so they stay valid while the setups are rewritten.
+    """
+    states = infer_states(module)
+    for op in [op for op in module.walk() if isinstance(op, accfg.SetupOp)]:
+        if op.in_state is None:
+            continue
+        if op.in_state not in states:
+            raise ValueError(f"Cannot infer the state before {op}")
+        known = states[op.in_state]
+        params = {name: val for name, val in op.iter_params() if known.get(name) != val}
+        if len(params) == len(op.param_names):
+            continue
+        reduced = accfg.SetupOp(params, op.accelerator, op.in_state)
+        Rewriter.replace_op(op, reduced)
+        states[reduced.out_state] = states[op.out_state]
 
 
 class MergeSetupOps(RewritePattern):
@@ -91,27 +87,24 @@ class ElideEmptySetupOps(RewritePattern):
             rewriter.erase_op(op)
 
 
-class PullSetupOpsOutOfLoops(RewritePattern):
+def pull_setups_out_of_loop(loop_op: scf.ForOp) -> None:
     """
-    Tries to pull setup operations out of loop nests by:
+    Tries to pull setup operations out of a loop by:
     - Creating a list of values that are safe to hoist:
         - safe to hoist means, that the field is set to the same value every time
         - And that that value originates from outside the loop
     - Inserting a new setup op directly in front of the loop, containing only the safe fields
     - Using that setups state as the new input-state for the loop.
+
+    Does this once for each accelerator: from the first setup op in the loop body.
     """
-
-    @op_type_rewrite_pattern
-    def match_and_rewrite(self, op: accfg.SetupOp, rewriter: PatternRewriter, /):
-        # don't apply to setups not inside for loops
-        loop_op = op.parent_op()
-        if not isinstance(loop_op, scf.ForOp):
-            return
-
-        # only do this for the first setup op in the loop
-        if op.in_state is None or op.in_state.owner != loop_op.body.block:
-            return
-
+    # the first setup op of each accelerator in the loop
+    firsts = [
+        op
+        for op in loop_op.body.block.ops
+        if isinstance(op, accfg.SetupOp) and op.in_state is not None and op.in_state.owner == loop_op.body.block
+    ]
+    for op in firsts:
         # iterate over all setups inside this loop and check if their values are loop-invariant or not
         # loop invariant values
         safe_values: set[str] = set()
@@ -140,7 +133,7 @@ class PullSetupOpsOutOfLoops(RewritePattern):
 
         # nothing to do if everything is loop dependent
         if not loop_invariant_options:
-            return
+            continue
 
         # create a new op
         loop_invariant_setups = accfg.SetupOp(
@@ -149,7 +142,7 @@ class PullSetupOpsOutOfLoops(RewritePattern):
             in_state=get_initial_value_for_scf_for_lcv(loop_op, op.in_state),
         )
         # insert the new setup op before the loop
-        rewriter.insert_op(loop_invariant_setups, InsertPoint.before(loop_op))
+        Rewriter.insert_op(loop_invariant_setups, InsertPoint.before(loop_op))
 
         # replace loop_invariant_setups.in_state with loop_invariant_setups.out_state in the iter_args of loop_op
         # loop_invariant_setups.in_state is the previous input state to the for loop (as determined by a call
@@ -245,17 +238,21 @@ class AccfgDeduplicate(ModulePass):
     hoist: bool = True
 
     def apply(self, ctx: Context, op: builtin.ModuleOp) -> None:
-        patterns: list[RewritePattern] = [
-            SimplifyRedundantSetupCalls(),
-            PullSetupOpsOutOfLoops(),
-            MergeSetupOps(),
-            ElideEmptySetupOps(),
-        ]
+        # Move the fields a loop sets to the same value every iteration in front of it,
+        # innermost loops first, so an outer loop sees what its inner loops moved out.
+        loops = [loop for loop in op.walk() if isinstance(loop, scf.ForOp)]
+        for loop in reversed(loops):
+            pull_setups_out_of_loop(loop)
 
         if self.hoist:
-            patterns.append(HoistSetupCallsIntoConditionals())
+            PatternRewriteWalker(HoistSetupCallsIntoConditionals(), walk_reverse=True).rewrite_module(op)
 
         PatternRewriteWalker(
-            GreedyRewritePatternApplier(patterns),
+            GreedyRewritePatternApplier([MergeSetupOps(), ElideEmptySetupOps()]),
             walk_reverse=True,
         ).rewrite_module(op)
+
+        remove_known_fields(op)
+
+        # a setup whose fields were all known is now empty
+        PatternRewriteWalker(ElideEmptySetupOps()).rewrite_module(op)
