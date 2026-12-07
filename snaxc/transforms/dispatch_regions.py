@@ -45,13 +45,13 @@ class DispatchAccfgOps(RewritePattern):
             true_region=[yield_op := scf.YieldOp(*acc_op.results)],
             false_region=[nop := NoOp(acc_op.result_types), scf.YieldOp(nop)] if acc_op.result_types else None,
         )
-        rewriter.insert_op((op_hart_id_op, hart_id_op, cmp_op, if_op), InsertPoint.before(acc_op))
+        rewriter.insert((op_hart_id_op, hart_id_op, cmp_op, if_op), InsertPoint.before(acc_op))
 
         # Move acc op within scf.if
         acc_op.detach()
         for acc_result, if_result in zip(acc_op.results, if_op.results):
             acc_result.replace_uses_with_if(if_result, lambda use: use.operation is not yield_op)
-        rewriter.insert_op(acc_op, InsertPoint.at_start(if_op.true_region.block))
+        rewriter.insert(acc_op, InsertPoint.at_start(if_op.true_region.block))
 
 
 @dataclass(frozen=True)

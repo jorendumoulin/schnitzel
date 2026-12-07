@@ -67,9 +67,9 @@ class MergeSetupOps(RewritePattern):
 
         state = dict(prev_op.iter_params())
         state.update(dict(op.iter_params()))
-        rewriter.erase_op(prev_op, safe_erase=False)
+        rewriter.erase(prev_op, safe_erase=False)
 
-        rewriter.replace_op(
+        rewriter.replace(
             op,
             accfg.SetupOp(state, op.accelerator, prev_op.in_state),
         )
@@ -84,7 +84,7 @@ class ElideEmptySetupOps(RewritePattern):
     def match_and_rewrite(self, op: accfg.SetupOp, rewriter: PatternRewriter, /):
         if len(op.values) == 0 and op.in_state is not None:
             op.out_state.replace_all_uses_with(op.in_state)
-            rewriter.erase_op(op)
+            rewriter.erase(op)
 
 
 def pull_setups_out_of_loop(loop_op: scf.ForOp) -> None:
@@ -148,9 +148,11 @@ def pull_setups_out_of_loop(loop_op: scf.ForOp) -> None:
         # replace loop_invariant_setups.in_state with loop_invariant_setups.out_state in the iter_args of loop_op
         # loop_invariant_setups.in_state is the previous input state to the for loop (as determined by a call
         # to get_initial_value_for_scf_for_lcv)
-        loop_op.operands = tuple(
-            (val if val != loop_invariant_setups.in_state else loop_invariant_setups.out_state)
-            for val in loop_op.operands
+        loop_op.set_operands(
+            tuple(
+                (val if val != loop_invariant_setups.in_state else loop_invariant_setups.out_state)
+                for val in loop_op.operands
+            )
         )
 
 
@@ -210,13 +212,13 @@ class HoistSetupCallsIntoConditionals(RewritePattern):
 
             # insert a copy of the setup op but replace the
             # original in_state with the yielded state of the region
-            rewriter.insert_op(
+            rewriter.insert(
                 new_setup := op.clone(value_mapper={op.in_state: new_in_state}),
                 InsertPoint.before(yield_op),
             )
             # replace the yield op with a new yield op that yields the
             # newly produced state
-            rewriter.replace_op(
+            rewriter.replace(
                 yield_op,
                 yield_op.clone(value_mapper={new_in_state: new_setup.out_state}),
             )
@@ -224,7 +226,7 @@ class HoistSetupCallsIntoConditionals(RewritePattern):
         # erase the op, replacing all uses of its out state by
         # its in_state.
         op.out_state.replace_all_uses_with(op.in_state)
-        rewriter.erase_op(op)
+        rewriter.erase(op)
 
 
 @dataclass(frozen=True)

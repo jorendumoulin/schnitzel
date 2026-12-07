@@ -205,7 +205,7 @@ builtin.module {
 //CHECK-NEXT:    %3 = memref.dim %arg0, %1 : memref<?x?xi8, "L3">
 //CHECK-NEXT:    scf.for %arg2 = %2 to %0 step %1 {
 //CHECK-NEXT:      scf.for %arg3 = %2 to %0 step %1 {
-//CHECK-NEXT:        %4 = "affine.min"(%1, %0) <{map = affine_map<(d0)[s0] -> (8, ((d0 * -1) + s0))>}> : (index, index) -> index
+//CHECK-NEXT:        %4 = affine.min affine_map<(d0)[s0] -> (8, ((d0 * -1) + s0))> (%1)[%0]
 //CHECK-NEXT:        %5 = memref.alloc(%4, %3) {alignment = 64 : i64} : memref<?x?xi8, #tsl.tsl<[?, 8] -> (?, 8), [?, 8] -> (256, 1)>, "L1">
 //CHECK-NEXT:      }
 //CHECK-NEXT:    }
@@ -248,7 +248,7 @@ builtin.module {
 //CHECK-NEXT:    %5 = memref.alloc(%4, %4) {alignment = 64 : i64} : memref<?x?xi8, #tsl.tsl<[?, 8] -> (?, 8), [?, 8] -> (256, 1)>, "L1">
 //CHECK-NEXT:    scf.for %arg2 = %2 to %0 step %1 {
 //CHECK-NEXT:      scf.for %arg3 = %2 to %0 step %1 {
-//CHECK-NEXT:        %6 = "affine.min"(%1, %0) <{map = affine_map<(d0)[s0] -> (8, ((d0 * -1) + s0))>}> : (index, index) -> index
+//CHECK-NEXT:        %6 = affine.min affine_map<(d0)[s0] -> (8, ((d0 * -1) + s0))> (%1)[%0]
 //CHECK-NEXT:        %7 = memref.subview %arg1[%arg2, %arg3] [%4, %3] [1, 1] : memref<?x?xi32, "L3"> to memref<?x?xi32, strided<[?, 1], offset: ?>>
 //CHECK-NEXT:        "test.op"(%7) : (memref<?x?xi32, strided<[?, 1], offset: ?>>) -> ()
 //CHECK-NEXT:      }

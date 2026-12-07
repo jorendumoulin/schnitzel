@@ -71,7 +71,7 @@ class StreamifyGenericOpPattern(RewritePattern):
         for stream_index, (index, _) in enumerate(streamable_input_indices):
             new_inputs[index] = new_body.args[stream_index]
 
-        rewriter.insert_op(
+        rewriter.insert(
             (
                 generic := dart.GenericOp(
                     new_inputs,
@@ -86,9 +86,9 @@ class StreamifyGenericOpPattern(RewritePattern):
         )
 
         assert isinstance(yield_op := generic.body.block.last_op, LinalgYieldOp)
-        rewriter.replace_op(yield_op, dart.YieldOp(yield_op.operands[0]))
+        rewriter.replace(yield_op, dart.YieldOp(yield_op.operands[0]))
 
-        rewriter.replace_op(op, streaming_region_op)
+        rewriter.replace(op, streaming_region_op)
 
 
 @dataclass(frozen=True)

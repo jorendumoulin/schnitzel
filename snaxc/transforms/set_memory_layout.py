@@ -154,7 +154,7 @@ class AddCyclicMemoryLayout(RewritePattern):
 
             new_operands.append(LayoutCast.from_type_and_target_layout(operand, tsl))
 
-        rewriter.insert_op(new_operands, InsertPoint.before(op))
+        rewriter.insert(new_operands, InsertPoint.before(op))
         for i, new_operand in enumerate(new_operands):
             op.operands[i] = new_operand.dest
 

@@ -45,7 +45,7 @@ builtin.module {
 // CHECK-NEXT:         "memref.copy"(%3, %3) : (memref<1x2xi32>, memref<1x2xi32>) -> ()
 // CHECK-NEXT:       }
 // CHECK-NEXT:       pipeline.stage 1 ins(%0 : memref<1x2xi32>) outs(%1 : memref<1x2xi32>) {
-// CHECK-NEXT:       ^bb1(%7: memref<1x2xi32>, %8: memref<1x2xi32>):
+// CHECK-NEXT:       ^bb0(%7: memref<1x2xi32>, %8: memref<1x2xi32>):
 // CHECK-NEXT:         "memref.copy"(%7, %8) : (memref<1x2xi32>, memref<1x2xi32>) -> ()
 // CHECK-NEXT:       }
 // CHECK-NEXT:     }
@@ -62,7 +62,7 @@ builtin.module {
 // CHECK-GENERIC-NEXT:   ^bb0(%i: index):
 // CHECK-GENERIC-NEXT:     "pipeline.pipeline"() ({
 // CHECK-GENERIC-NEXT:       %2, %3 = "pipeline.index"(%i) ({
-// CHECK-GENERIC-NEXT:       ^bb1(%4: index):
+// CHECK-GENERIC-NEXT:       ^bb0(%4: index):
 // CHECK-GENERIC-NEXT:         %5 = "arith.constant"() <{value = 0 : i32}> : () -> i32
 // CHECK-GENERIC-NEXT:         %6 = "memref.alloc"() <{operandSegmentSizes = array<i32: 0, 0>}> : () -> memref<1x2xi32>
 // CHECK-GENERIC-NEXT:         "pipeline.yield"(%5, %6) : (i32, memref<1x2xi32>) -> ()
@@ -71,7 +71,7 @@ builtin.module {
 // CHECK-GENERIC-NEXT:         "memref.copy"(%3, %3) : (memref<1x2xi32>, memref<1x2xi32>) -> ()
 // CHECK-GENERIC-NEXT:       }) : () -> ()
 // CHECK-GENERIC-NEXT:       "pipeline.stage"(%0, %1) <{index = 1 : index, operandSegmentSizes = array<i32: 1, 1>}> ({
-// CHECK-GENERIC-NEXT:       ^bb2(%7: memref<1x2xi32>, %8: memref<1x2xi32>):
+// CHECK-GENERIC-NEXT:       ^bb0(%7: memref<1x2xi32>, %8: memref<1x2xi32>):
 // CHECK-GENERIC-NEXT:         "memref.copy"(%7, %8) : (memref<1x2xi32>, memref<1x2xi32>) -> ()
 // CHECK-GENERIC-NEXT:       }) : (memref<1x2xi32>, memref<1x2xi32>) -> ()
 // CHECK-GENERIC-NEXT:     }) : () -> ()

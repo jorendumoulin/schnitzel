@@ -177,7 +177,7 @@ class CopyToDmaPattern(RewritePattern):
             body=Region(Block([dir_val, dir_op])),
         )
 
-        rewriter.replace_op(op, (*pointer_ops, new_op))
+        rewriter.replace(op, (*pointer_ops, new_op))
 
     def dynamic_1d_patterns(
         self, op: CopyOp, rewriter: PatternRewriter, dma: Dma, element_type: FixedBitwidthType
@@ -185,12 +185,12 @@ class CopyToDmaPattern(RewritePattern):
         assert isa(op.source.type, MemRefType[FixedBitwidthType])
         # Compute total size of the transfer:
         total_size_op = ConstantOp.from_int_and_width(element_type.size, IndexType())
-        rewriter.insert_op(total_size_op, InsertPoint.before(op))
+        rewriter.insert(total_size_op, InsertPoint.before(op))
         for dim in range(op.source.type.get_num_dims()):
             const_op = ConstantOp.from_int_and_width(dim, IndexType())
-            dim_op = DimOp.from_source_and_index(op.source, const_op.result)
+            dim_op = DimOp(op.source, const_op.result)
             total_size_op = MuliOp(total_size_op.result, dim_op.result, IndexType())
-            rewriter.insert_op((const_op, dim_op, total_size_op), InsertPoint.before(op))
+            rewriter.insert((const_op, dim_op, total_size_op), InsertPoint.before(op))
         # Divide by the streamer width to get the temporal bound, rounding up: a
         # transfer smaller than one full streamer width must still move 1 unit, not 0.
         # ceil(a/b) = (a + b - 1) / b.
@@ -198,7 +198,7 @@ class CopyToDmaPattern(RewritePattern):
         bias_op = ConstantOp.from_int_and_width(dma.tcdm.full_width - 1, IndexType())
         num_op = AddiOp(total_size_op.result, bias_op.result, IndexType())
         total_size_op = DivUIOp(num_op.result, width_op.result, IndexType())
-        rewriter.insert_op((width_op, bias_op, num_op, total_size_op), InsertPoint.before(op))
+        rewriter.insert((width_op, bias_op, num_op, total_size_op), InsertPoint.before(op))
         # Create simple stride patterns:
         # Unused temporal dims get bound=0 (hardware skips them)
         tcdm_pattern = StridePattern(

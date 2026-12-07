@@ -30,7 +30,7 @@ func.func @simple(%i: i32) {
 
 // CHECK-LABEL: @simple
 // CHECK-NEXT: [[state:%\S+]] = accfg.setup "acc" to ("i" = %i : i32) : !accfg.state<"acc">
-// CHECK:      accfg.reset [[state]] : !accfg.state<"acc">
+// CHECK:      accfg.reset [[state]] : <"acc">
 
 
 // -----
@@ -46,9 +46,9 @@ func.func @with_uses(%i: i32) {
 // CHECK-LABEL: @with_uses
 // CHECK-NEXT:  [[state:%\S+]] = accfg.setup "acc" to ("i" = %i : i32) : !accfg.state<"acc">
 // CHECK-NEXT:  [[token:%\S+]] = "accfg.launch"(%state)
-// BEFORE-NEXT: accfg.reset [[state]] : !accfg.state<"acc">
+// BEFORE-NEXT: accfg.reset [[state]] : <"acc">
 // CHECK-NEXT:  "accfg.await"([[token]])
-// AFTER-NEXT:  accfg.reset [[state]] : !accfg.state<"acc">
+// AFTER-NEXT:  accfg.reset [[state]] : <"acc">
 
 
 // -----
@@ -75,14 +75,14 @@ func.func @scf_if_1(%i: i32, %cond: i1) {
 // CHECK-NEXT:  [[state:%\S+]] = accfg.setup "acc" to ("i" = %i : i32) : !accfg.state<"acc">
 // CHECK-NEXT:  scf.if
 // CHECK-NEXT:    "accfg.launch"([[state]])
-// BEFORE-NEXT:   accfg.reset [[state]] : !accfg.state<"acc">
+// BEFORE-NEXT:   accfg.reset [[state]] : <"acc">
 // CHECK-NEXT:    "accfg.await"
-// AFTER-NEXT:    accfg.reset [[state]] : !accfg.state<"acc">
+// AFTER-NEXT:    accfg.reset [[state]] : <"acc">
 // CHECK-NEXT:  } else {
 // CHECK-NEXT:    "accfg.launch"([[state]])
-// BEFORE-NEXT:   accfg.reset [[state]] : !accfg.state<"acc">
+// BEFORE-NEXT:   accfg.reset [[state]] : <"acc">
 // CHECK-NEXT:    "accfg.await"
-// AFTER-NEXT:    accfg.reset [[state]] : !accfg.state<"acc">
+// AFTER-NEXT:    accfg.reset [[state]] : <"acc">
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return
 
@@ -111,14 +111,14 @@ func.func @scf_if_2(%i: i32, %cond: i1) {
 // CHECK-NEXT:  [[state:%\S+]] = accfg.setup "acc" to ("i" = %i : i32) : !accfg.state<"acc">
 // CHECK-NEXT:  [[state2:%\S+]] = scf.if
 // CHECK-NEXT:    "accfg.launch"([[state]])
-// CHECK-NOT:     accfg.reset [[state]] : !accfg.state<"acc">
+// CHECK-NOT:     accfg.reset [[state]] : <"acc">
 // CHECK:         yield [[state]]
 // CHECK-NEXT:  } else {
 // CHECK:         "accfg.launch"([[state]])
-// CHECK-NOT:     accfg.reset [[state]] : !accfg.state<"acc">
+// CHECK-NOT:     accfg.reset [[state]] : <"acc">
 // CHECK:         yield [[state]]
 // CHECK-NEXT:  }
-// CHECK:       accfg.reset [[state2]] : !accfg.state<"acc">
+// CHECK:       accfg.reset [[state2]] : <"acc">
 
 
 // -----
@@ -162,6 +162,6 @@ func.func @simple_loop() {
 // CHECK-NEXT:      "accfg.await"(%t) : (!accfg.token<"snax_hwpe_mult">) -> ()
 // CHECK-NEXT:      scf.yield %arg0, %s2 : i32, !accfg.state<"snax_hwpe_mult">
 // CHECK-NEXT:    }
-// CHECK-NEXT:    accfg.reset %1 : !accfg.state<"snax_hwpe_mult">
+// CHECK-NEXT:    accfg.reset %1 : <"snax_hwpe_mult">
 // CHECK-NEXT:    func.return
 // CHECK-NEXT:  }

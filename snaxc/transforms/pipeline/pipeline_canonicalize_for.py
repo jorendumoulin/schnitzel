@@ -76,8 +76,8 @@ class ChangeForStep(RewritePattern):
         )
 
         # insert the ops
-        rewriter.insert_op(new_iter_var, InsertPoint.at_start(new_for.body.block))
-        rewriter.replace_op(op, (new_step, new_ub, new_for))
+        rewriter.insert(new_iter_var, InsertPoint.at_start(new_for.body.block))
+        rewriter.replace(op, (new_step, new_ub, new_for))
 
 
 @dataclass
@@ -108,7 +108,7 @@ class MergeForLoops(RewritePattern):
 
         # the new ub of the parent op is ub * ub_parent
         new_parent_ub = ConstantOp.from_int_and_width(ub * ub_parent, IndexType())
-        rewriter.insert_op(new_parent_ub, InsertPoint.before(parent))
+        rewriter.insert(new_parent_ub, InsertPoint.before(parent))
         new_parent = ForOp(
             parent.lb,
             new_parent_ub,
@@ -126,21 +126,21 @@ class MergeForLoops(RewritePattern):
         )
 
         # rewrite parent op
-        rewriter.insert_op((div_val, new_parent_iter), InsertPoint.at_start(new_parent.body.block))
-        rewriter.replace_op(parent, new_parent)
+        rewriter.insert((div_val, new_parent_iter), InsertPoint.at_start(new_parent.body.block))
+        rewriter.replace(parent, new_parent)
 
         # the matched for loop is merged into the parent one, with an iter value of iter // ub
         new_iter = RemUIOp(new_parent.body.block.args[0], div_val)
         op.body.block.args[0].replace_all_uses_with(new_iter.result)
 
-        rewriter.insert_op(new_iter, InsertPoint.before(op))
+        rewriter.insert(new_iter, InsertPoint.before(op))
 
         # now the inner for loop can be dismantled, by inlining the block contents
         # remove yield op
         assert isinstance(op.body.block.last_op, YieldOp)
-        rewriter.erase_op(op.body.block.last_op)
+        rewriter.erase(op.body.block.last_op)
         rewriter.inline_block(op.body.block, InsertPoint.before(op))
-        rewriter.erase_op(op)  # remove remaining empty for loop
+        rewriter.erase(op)  # remove remaining empty for loop
 
 
 @dataclass(frozen=True)

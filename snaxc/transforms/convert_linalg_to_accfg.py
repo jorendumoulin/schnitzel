@@ -47,7 +47,7 @@ class ConvertLinalgToAcceleratorPattern(RewritePattern):
 
         # Lookup the accelerator interface based on the library_call
         acc = self.ctx.get_acc(library_call_name)
-        rewriter.replace_op(op, acc.convert_to_acc_ops(op))
+        rewriter.replace(op, acc.convert_to_acc_ops(op))
 
 
 @dataclass
@@ -113,7 +113,7 @@ def _weave_states_in_region(
                             op.accelerator,
                             state[accel],
                         )
-                        rewriter.replace_op(op, new_op)
+                        rewriter.replace(op, new_op)
                         op = new_op
                     state[accel] = op.out_state
                 # special case for scf.if ops
@@ -140,13 +140,13 @@ def _weave_states_in_region(
                             branch.add_block(Block([scf.YieldOp(*added_vals)]))
                         else:
                             assert branch.block.last_op is not None  # we know there is a yield op
-                            rewriter.replace_op(
+                            rewriter.replace(
                                 branch.block.last_op,
                                 scf.YieldOp(*branch.block.last_op.operands, *added_vals),
                             )
                     # then, insert a new if with additional return values:
                     num_scf_results = len(op.results)
-                    rewriter.replace_op(
+                    rewriter.replace(
                         op,
                         new_if := scf.IfOp(
                             op.cond,
@@ -179,7 +179,7 @@ def _weave_states_in_region(
                             # create empty setup op
                             empty_setup = accfg.SetupOp({}, acc_name)
                             # insert op before the scf.for
-                            rewriter.insert_op(empty_setup, InsertPoint.before(op))
+                            rewriter.insert(empty_setup, InsertPoint.before(op))
                             # register it as an input
                             state[acc_name] = empty_setup.out_state
 
@@ -208,7 +208,7 @@ def _weave_states_in_region(
                         state[acc_name] for acc_name in updated_accelerators if state[acc_name] not in op.operands
                     ]
                     # and add the input states as initial loop-carried states
-                    op.operands = (*op.operands, *input_states)
+                    op.set_operands((*op.operands, *input_states))
 
                     # add changed states as yield ops in the loop
                     yield_op = op.body.block.last_op
@@ -219,10 +219,7 @@ def _weave_states_in_region(
                         assert isinstance(arg.type, accfg.StateType)
                         acc_name = arg.type.accelerator.data
                         # extend the yield op to yield the state variable
-                        yield_op.operands = (
-                            *yield_op.operands,
-                            after_for_state[acc_name],
-                        )
+                        yield_op.set_operands((*yield_op.operands, after_for_state[acc_name]))
                         # extend the op results to return the new state
                         new_result = OpResult(arg.type, op, len(op.results))
                         op.results = SSAValues((*op.results, new_result))

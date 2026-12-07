@@ -18,7 +18,7 @@ func.func @simple(%A: i32, %B: i32) {
 //                      ∨∨∨∨∨ setup comes right after launch ∧∧∧∧∧
 // CHECK-NEXT:    %s2 = accfg.setup "simple" from %s1 to ("A" = %B : i32) : !accfg.state<"simple">
 // reset right after setup
-// RESET-NEXT:    accfg.reset %s2 : !accfg.state<"simple">
+// RESET-NEXT:    accfg.reset %s2 : <"simple">
 // CHECK-NEXT:    "accfg.await"(%t) : (!accfg.token<"simple">) -> ()
 //                 ∧∧∧∧∧∧∧∧∧∧∧ await now after next setup
 // CHECK-NEXT:    func.return
@@ -51,7 +51,7 @@ func.func @computed(%A: i32) {
 // CHECK-NEXT:    %A_plus = arith.addi %A, %c : i32
 //                                                              ∨∨∨∨∨∨∨ this SSA value is valid (the ops that calculate it have been moved)
 // CHECK-NEXT:    %s2 = accfg.setup "simple" from %s1 to ("A" = %A_plus : i32) : !accfg.state<"simple">
-// RESET-NEXT:    accfg.reset %s2 : !accfg.state<"simple">
+// RESET-NEXT:    accfg.reset %s2 : <"simple">
 //                ∨∨∨∨∨ await pushed down
 // CHECK-NEXT:    "accfg.await"(%t) : (!accfg.token<"simple">) -> ()
 // CHECK-NEXT:    %irrelevant = arith.constant 42 : i32
@@ -84,7 +84,7 @@ func.func @simple_negative(%A: i32, %B: i32, %i1: i1) {
 // CHECK-NEXT:    scf.if %i1 {
 // CHECK-NEXT:      %s2 = accfg.setup "simple" from %s1 to ("A" = %B : i32) : !accfg.state<"simple">
 //                        ∧∧∧∧∧∧∧∧∧∧∧ yep, op is still here!
-// RESET-NEXT:      accfg.reset %s2 : !accfg.state<"simple">
+// RESET-NEXT:      accfg.reset %s2 : <"simple">
 // CHECK-NEXT:    }
 // CHECK-NEXT:    func.return
 // CHECK-NEXT:  }
@@ -117,7 +117,7 @@ func.func @single_loop(%A: i32, %lb: i32, %ub: i32, %step: i32) {
 // CHECK-NEXT:       "accfg.await"(%t) : (!accfg.token<"simple">) -> ()
 // CHECK-NEXT:       scf.yield %l1_1 : !accfg.state<"simple">
 // CHECK-NEXT:     }
-// RESET-NEXT:     accfg.reset %1 : !accfg.state<"simple">
+// RESET-NEXT:     accfg.reset %1 : <"simple">
 // CHECK-NEXT:     func.return
 // CHECK-NEXT:   }
 
@@ -161,7 +161,7 @@ func.func @complex_loop(%A: i32, %lb: i32, %ub: i32, %step: i32) {
 // CHECK-NEXT:       "accfg.await"(%t) : (!accfg.token<"simple">) -> ()
 // CHECK-NEXT:       scf.yield %l1_1 : !accfg.state<"simple">
 // CHECK-NEXT:     }
-// RESET-NEXT:     accfg.reset %1 : !accfg.state<"simple">
+// RESET-NEXT:     accfg.reset %1 : <"simple">
 // CHECK-NEXT:     func.return
 // CHECK-NEXT:   }
 // CHECK-NEXT: }
@@ -203,7 +203,7 @@ func.func @nested_loops(%A: i32, %lb: i32, %ub: i32, %step: i32) {
 // CHECK-NEXT:      }
 // CHECK-NEXT:      scf.yield %3 : !accfg.state<"simple">
 // CHECK-NEXT:    }
-// RESET-NEXT:    accfg.reset %1 : !accfg.state<"simple">
+// RESET-NEXT:    accfg.reset %1 : <"simple">
 // CHECK-NEXT:    func.return
 // CHECK-NEXT:  }
 
@@ -266,6 +266,6 @@ func.func @double_setup_loop(%A: i32, %B: i32, %lb: i32, %ub: i32, %step: i32) {
 // CHECK-NEXT:      "accfg.await"(%t2) : (!accfg.token<"simple">) -> ()
 // CHECK-NEXT:      scf.yield %l1_1 : !accfg.state<"simple">
 // CHECK-NEXT:    }
-// RESET-NEXT:    accfg.reset %1 : !accfg.state<"simple">
+// RESET-NEXT:    accfg.reset %1 : <"simple">
 // CHECK-NEXT:    func.return
 // CHECK-NEXT:  }

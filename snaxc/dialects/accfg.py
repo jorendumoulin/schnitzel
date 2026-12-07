@@ -34,7 +34,7 @@ from xdsl.irdl import (
     traits_def,
     var_operand_def,
 )
-from xdsl.parser import AttrParser, Parser
+from xdsl.parser import AttrParser, Parser, UnresolvedOperand
 from xdsl.printer import Printer
 from xdsl.traits import Pure, SymbolOpInterface
 
@@ -333,20 +333,18 @@ class SetupOp(AccfgBaseOp):
     def parse(cls: type[SetupOp], parser: Parser) -> SetupOp:
         accelerator = parser.parse_str_literal("accelerator name")
 
-        in_state: SSAValue | None = None
+        in_state: UnresolvedOperand | None = None
         if parser.parse_optional_keyword("from"):
-            in_state = parser.parse_operand()
+            in_state = parser.parse_unresolved_operand()
 
         parser.parse_keyword("to")
 
         def parse_itm() -> tuple[str, SSAValue]:
             name = parser.parse_str_literal("accelerator field name")
             parser.parse_punctuation("=")
-            val = parser.parse_operand(f'expected value for field "{name}"')
+            val = parser.parse_unresolved_operand(f'expected value for field "{name}"')
             parser.parse_punctuation(":")
-            typ = parser.parse_type()
-            assert val.type == typ, f"ssa value type mismatch! Expected {typ}, got {val.type}"
-            return name, val
+            return name, parser.resolve_operand(val, parser.parse_type())
 
         args: list[tuple[str, SSAValue]] = parser.parse_comma_separated_list(Parser.Delimiter.PAREN, parse_itm)
 
@@ -359,7 +357,7 @@ class SetupOp(AccfgBaseOp):
         setup_op = cls(
             {name: val for name, val in args},
             accelerator,
-            in_state,
+            None if in_state is None else parser.resolve_operand(in_state, res_typ),
         )
         # TODO: fix this pyright error:
         setup_op.out_state._type = res_typ  # pyright: ignore

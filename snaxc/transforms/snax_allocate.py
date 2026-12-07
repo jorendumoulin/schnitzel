@@ -138,7 +138,7 @@ class DynamicAllocs(RewritePattern):
         module_op = alloc_op.get_toplevel_object()
         assert isinstance(module_op, builtin.ModuleOp)
 
-        rewriter.replace_op(alloc_op, ops_to_insert, created_struct.results)
+        rewriter.replace(alloc_op, ops_to_insert, created_struct.results)
 
         func_op = func.FuncOp.external(
             "snax_alloc_l1",
@@ -209,7 +209,7 @@ class StaticAllocs(RewritePattern):
         created_struct, ops_to_insert_struct = create_memref_struct(op, pointer.output)
         ops_to_insert.extend(ops_to_insert_struct)
 
-        rewriter.replace_op(op, ops_to_insert, created_struct.results)
+        rewriter.replace(op, ops_to_insert, created_struct.results)
 
 
 @dataclass
@@ -288,7 +288,7 @@ class MiniMallocate(RewritePattern):
         for value, op in last_uses:
             # do not insert dealloc if last use is terminator (such as func.return)
             if not op.has_trait(IsTerminator):
-                rewriter.insert_op(DeallocOp.get(value), InsertPoint.after(op))
+                rewriter.insert(DeallocOp.get(value), InsertPoint.after(op))
 
         # Lifetime of the buffers is now determined, run the minimalloc algorithm for every memory space
         pointer_result: dict[str, int] = {}
@@ -315,7 +315,7 @@ class MiniMallocate(RewritePattern):
             created_struct, ops_to_insert_struct = create_memref_struct(buffer_ops[buffer.id], pointer.output)
             ops_to_insert.extend(ops_to_insert_struct)
 
-            rewriter.replace_op(buffer_ops[buffer.id], ops_to_insert, created_struct.results)
+            rewriter.replace(buffer_ops[buffer.id], ops_to_insert, created_struct.results)
 
 
 def allocs_are_static(module_op: builtin.ModuleOp) -> bool:

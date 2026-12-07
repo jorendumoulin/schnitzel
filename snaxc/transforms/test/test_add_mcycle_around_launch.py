@@ -15,13 +15,13 @@ from snaxc.dialects import accfg, snax
 class InsertBeforeLaunch(RewritePattern):
     @op_type_rewrite_pattern
     def match_and_rewrite(self, op: accfg.LaunchOp, rewriter: PatternRewriter, /):
-        rewriter.insert_op(snax.MCycleOp(), InsertPoint.before(op))
+        rewriter.insert(snax.MCycleOp(), InsertPoint.before(op))
 
 
 class InsertAfterAwait(RewritePattern):
     @op_type_rewrite_pattern
     def match_and_rewrite(self, op: accfg.AwaitOp, rewriter: PatternRewriter, /):
-        rewriter.insert_op(snax.MCycleOp(), InsertPoint.after(op))
+        rewriter.insert(snax.MCycleOp(), InsertPoint.after(op))
 
 
 class AddMcycleAroundLaunch(ModulePass):

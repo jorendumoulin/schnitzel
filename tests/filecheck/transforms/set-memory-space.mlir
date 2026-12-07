@@ -97,7 +97,7 @@ func.func public @simple_mult(%arg0: memref<64xi32>, %arg1: memref<64xi32>, %arg
 // CHECK-NEXT:        linalg.yield %3 : i32
 // CHECK-NEXT:      }
 // CHECK-NEXT:      linalg.generic {indexing_maps = [affine_map<(d0) -> (d0)>, affine_map<(d0) -> (d0)>, affine_map<(d0) -> (d0)>], iterator_types = ["parallel"]} ins(%0, %1 : memref<64xi32, "L1">, memref<64xi32, "L1">) outs(%2 : memref<64xi32, "L1">) {
-// CHECK-NEXT:      ^bb1(%arg3_1: i32, %arg4_1: i32, %arg5_1: i32):
+// CHECK-NEXT:      ^bb0(%arg3_1: i32, %arg4_1: i32, %arg5_1: i32):
 // CHECK-NEXT:        %4 = arith.muli %arg3_1, %arg4_1 : i32
 // CHECK-NEXT:        linalg.yield %4 : i32
 // CHECK-NEXT:      }
@@ -132,7 +132,7 @@ func.func public @simple_mult(%arg0: memref<?xi32>, %arg1: memref<?xi32>, %arg2:
 // CHECK-NEXT:        linalg.yield %3 : i32
 // CHECK-NEXT:      }
 // CHECK-NEXT:      linalg.generic {indexing_maps = [affine_map<(d0) -> (d0)>, affine_map<(d0) -> (d0)>, affine_map<(d0) -> (d0)>], iterator_types = ["parallel"]} ins(%0, %1 : memref<?xi32, "L1">, memref<?xi32, "L1">) outs(%2 : memref<?xi32, "L1">) {
-// CHECK-NEXT:      ^bb1(%arg3_1: i32, %arg4_1: i32, %arg5_1: i32):
+// CHECK-NEXT:      ^bb0(%arg3_1: i32, %arg4_1: i32, %arg5_1: i32):
 // CHECK-NEXT:        %4 = arith.muli %arg3_1, %arg4_1 : i32
 // CHECK-NEXT:        linalg.yield %4 : i32
 // CHECK-NEXT:      }

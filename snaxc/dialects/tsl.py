@@ -95,7 +95,7 @@ class TiledStridedLayoutAttr(MemRefLayoutAttr, Data[TiledStridedLayout]):
             shapes: list[Operation] = []
             for dim in range(tsl.dimension()):
                 dim_index_op = ConstantOp.from_int_and_width(dim, IndexType())
-                dim_op = DimOp.from_source_and_index(memref, dim_index_op)
+                dim_op = DimOp(memref, dim_index_op)
                 result.extend([dim_index_op, dim_op])
                 shapes.append(dim_op)
         else:

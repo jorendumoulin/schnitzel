@@ -93,7 +93,7 @@ class AutoflowScheduler(RewritePattern):
         )
 
         carry(op, schedule_op)
-        rewriter.replace_op(op, schedule_op)
+        rewriter.replace(op, schedule_op)
 
 
 @dataclass(frozen=True)

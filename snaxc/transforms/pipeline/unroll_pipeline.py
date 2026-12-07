@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from xdsl.context import Context
 from xdsl.dialects import arith, builtin
 from xdsl.dialects.scf import ForOp
-from xdsl.ir import Operation, Use
+from xdsl.ir import Operation, SSAValue, Use
 from xdsl.passes import ModulePass
 from xdsl.pattern_rewriter import (
     GreedyRewritePatternApplier,
@@ -36,15 +36,15 @@ class UnrollPipeline(RewritePattern):
             index = arith.ConstantOp.from_int_and_width(i, builtin.IndexType())
             index_clone = index_op.clone()
             index_clone.operands[0] = index.result
-            rewriter.insert_op([index, index_clone], InsertPoint.before(for_op))
+            rewriter.insert([index, index_clone], InsertPoint.before(for_op))
             index_ops.append(index_clone)
             # insert stages
             for j in range(i + 1):
                 stage = pipeline.stages[j].clone()
-                rewriter.insert_op(stage, InsertPoint.before(for_op))
+                rewriter.insert(stage, InsertPoint.before(for_op))
                 for operand_0, operand_j in zip(index_op.results, index_ops[i - j].results):
                     operand_0.replace_uses_with_if(operand_j, lambda use: use.operation.parent_op() is stage)
-            rewriter.insert_op(snax.ClusterSyncOp(), InsertPoint.before(for_op))
+            rewriter.insert(snax.ClusterSyncOp(), InsertPoint.before(for_op))
 
         # 1: Insert postamble (back to front)
         index_ops = []
@@ -65,13 +65,13 @@ class UnrollPipeline(RewritePattern):
                     operand_0.replace_uses_with_if(operand_j, lambda use: use.operation.parent_op() is stage)
                 ops_to_add.append(stage)
             ops_to_add.append(snax.ClusterSyncOp())
-            rewriter.insert_op(ops_to_add, InsertPoint.after(for_op))
-        rewriter.insert_op(index_ops_to_add, InsertPoint.after(for_op))
+            rewriter.insert(ops_to_add, InsertPoint.after(for_op))
+        rewriter.insert(index_ops_to_add, InsertPoint.after(for_op))
 
         # 2: Increment for op lower bound by (nb_stages - 1)
         cst = arith.ConstantOp.from_int_and_width(pipeline.nb_stages - 1, builtin.IndexType())
         for_op.lb.replace_uses_with_if(cst.result, lambda use: use.operation is for_op)
-        rewriter.insert_op(cst, InsertPoint.before(for_op))
+        rewriter.insert(cst, InsertPoint.before(for_op))
 
         # 3: Create copies of the index op with other index values
         index_ops: list[IndexOp] = [index_op]
@@ -82,11 +82,11 @@ class UnrollPipeline(RewritePattern):
             # set new input
             clone.operands[0] = index_val.result
             # insert ops and add to list
-            rewriter.insert_op([cst, index_val, clone], InsertPoint.at_start(pipeline.body.block))
+            rewriter.insert([cst, index_val, clone], InsertPoint.at_start(pipeline.body.block))
             # replace usage by new index op
             for operand_0, operand_i in zip(index_op.results, clone.results):
 
-                def belongs_to_stage_i(use: Use):
+                def belongs_to_stage_i(use: Use[SSAValue]):
                     assert isinstance(stage := use.operation.parent_op(), StageOp)
                     return stage.index.value.data == i
 
@@ -94,11 +94,11 @@ class UnrollPipeline(RewritePattern):
             index_ops.append(clone)
 
         # 4: Add synchronization at end of pipeline
-        rewriter.insert_op(snax.ClusterSyncOp(), InsertPoint.at_end(pipeline.body.block))
+        rewriter.insert(snax.ClusterSyncOp(), InsertPoint.at_end(pipeline.body.block))
 
         # 5: Inline region from pipeline op
         rewriter.inline_block(pipeline.body.block, InsertPoint.before(pipeline))
-        rewriter.erase_op(pipeline)
+        rewriter.erase(pipeline)
 
 
 class DestructIndex(RewritePattern):
@@ -117,9 +117,9 @@ class DestructIndex(RewritePattern):
             result.replace_all_uses_with(yield_value)
 
         # remove yield op and inline index ops
-        rewriter.erase_op(yield_op)
+        rewriter.erase(yield_op)
         rewriter.inline_block(op.body.block, InsertPoint.before(op))
-        rewriter.erase_op(op)
+        rewriter.erase(op)
 
 
 class DestructStage(RewritePattern):
@@ -135,7 +135,7 @@ class DestructStage(RewritePattern):
 
         # inline stage
         rewriter.inline_block(op.body.block, InsertPoint.before(op))
-        rewriter.erase_op(op)
+        rewriter.erase(op)
 
 
 @dataclass(frozen=True)

@@ -13,7 +13,7 @@ class InsertCandidate:
     op: Operation
 
 
-def uses_through_controlflow(val: SSAValue) -> Generator[Use, None, None]:
+def uses_through_controlflow(val: SSAValue) -> Generator[Use[SSAValue], None, None]:
     """
     Find all uses of an SSA value, even through control flow. For example, given the IR:
 

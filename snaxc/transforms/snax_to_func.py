@@ -27,13 +27,13 @@ class ClearL1ToFunc(RewritePattern):
             assert (module_op := module_op.parent_op())
         SymbolTable.insert_or_update(module_op, func_decl)
 
-        rewriter.replace_op(clear, func_call)
+        rewriter.replace(clear, func_call)
 
 
 class EraseDeallocs(RewritePattern):
     @op_type_rewrite_pattern
     def match_and_rewrite(self, op: DeallocOp, rewriter: PatternRewriter):
-        rewriter.erase_op(op)
+        rewriter.erase(op)
 
 
 class SNAXToFunc(ModulePass):

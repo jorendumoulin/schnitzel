@@ -104,7 +104,7 @@ class LayoutResolution(RewritePattern):
             op.result_types,
         )
         carry(op, access_pattern_op)
-        rewriter.replace_op(op, [*pointer_ops, access_pattern_op], access_pattern_op.results)
+        rewriter.replace(op, [*pointer_ops, access_pattern_op], access_pattern_op.results)
 
 
 @dataclass(frozen=True)
