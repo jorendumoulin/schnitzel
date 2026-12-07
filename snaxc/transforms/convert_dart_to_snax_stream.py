@@ -18,12 +18,12 @@ from xdsl.utils.hints import isa
 from snaxc.dialects import dart, snax_stream
 from snaxc.dialects.accfg import SetupOp
 from snaxc.hw import AccContext
-from snaxc.hw.templated_accelerator import TemplatedAccelerator
+from snaxc.hw.accelerators.alu_ops import carry
 from snaxc.hw.streamers.streamers import Streamer
+from snaxc.hw.templated_accelerator import TemplatedAccelerator
 from snaxc.ir.dart.affine_transform import AffineTransform
 from snaxc.ir.tsl.stride import Stride
 from snaxc.ir.tsl.tiled_stride import TiledStride
-from snaxc.hw.accelerators.alu_ops import carry
 
 
 @dataclass

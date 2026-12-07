@@ -16,11 +16,11 @@ from xdsl.pattern_rewriter import (
 
 from snaxc.dialects import dart
 from snaxc.hw.acc_context import AccContext
+from snaxc.hw.accelerators.alu_ops import carry
 from snaxc.hw.templated_accelerator import TemplatedAccelerator
-from snaxc.util.subviews import base_pointer
 from snaxc.ir.dart.access_pattern import Schedule, SchedulePattern
 from snaxc.ir.dart.affine_transform import AffineTransform
-from snaxc.hw.accelerators.alu_ops import carry
+from snaxc.util.subviews import base_pointer
 
 
 @dataclass

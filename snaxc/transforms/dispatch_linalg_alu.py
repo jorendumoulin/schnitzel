@@ -44,8 +44,7 @@ class DispatchLinalgAluPattern(RewritePattern):
             return
         rank = len(maps[0].results)
         if maps[0].num_dims != rank or any(
-            not isinstance(r, AffineDimExpr) or r.position != i
-            for i, r in enumerate(maps[0].results)
+            not isinstance(r, AffineDimExpr) or r.position != i for i, r in enumerate(maps[0].results)
         ):
             return
 

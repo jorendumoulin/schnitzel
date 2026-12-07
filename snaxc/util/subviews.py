@@ -22,8 +22,8 @@ def element_strides(t: Attribute) -> list[int] | None:
     strides = t.get_strides()
     if strides is None:
         return None
-    resolved = list(strides)
-    return None if any(stride is None for stride in resolved) else resolved
+    resolved = [stride for stride in strides if stride is not None]
+    return resolved if len(resolved) == len(strides) else None
 
 
 def byte_strides(t: Attribute) -> list[int] | None:

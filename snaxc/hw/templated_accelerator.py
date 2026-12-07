@@ -3,6 +3,7 @@ from collections.abc import Callable, Sequence
 
 from xdsl.ir import Operation
 
+from snaxc.hw.streamers.streamers import Streamer
 from snaxc.hw.system import Accelerator
 from snaxc.ir.dart.access_pattern import Schedule, Template
 
@@ -16,6 +17,15 @@ class TemplatedAccelerator(Accelerator, ABC):
     they knew about, which meant adding an accelerator required editing them; testing for
     this base instead means it does not.
     """
+
+    @property
+    @abstractmethod
+    def streamers(self) -> Sequence[Streamer]:
+        """The streamers, in the order their CSRs are laid out."""
+
+    @abstractmethod
+    def launch_param(self) -> str:
+        """The CSR parameter whose write launches the accelerator."""
 
     @abstractmethod
     def get_template(self, op: Operation) -> Template:

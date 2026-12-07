@@ -104,7 +104,9 @@ def get_source_operand(op: MemorySpaceCastOp | LayoutCast) -> Operand:
     return source_op.source
 
 
-def allocatable_layout(layout: Attribute) -> Attribute:
+def allocatable_layout(
+    layout: builtin.MemRefLayoutAttr | builtin.NoneAttr,
+) -> builtin.MemRefLayoutAttr | builtin.NoneAttr:
     # A fresh allocation starts at its own base, so a layout carrying a dynamic offset or
     # stride -- which only ever describes a view into something else -- cannot apply to it.
     if isinstance(layout, builtin.StridedLayoutAttr):

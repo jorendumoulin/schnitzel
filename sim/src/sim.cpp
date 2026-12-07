@@ -133,7 +133,8 @@ int Sim::run() {
   return 0;
 }
 
-void Sim::enable_trace(const char *filename, const std::vector<std::string> &scopes) {
+void Sim::enable_trace(const char *filename,
+                       const std::vector<std::string> &scopes) {
   if (verbose) {
     fprintf(stderr, "Enabling VCD tracing to %s\n", filename);
   }

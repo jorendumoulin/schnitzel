@@ -136,6 +136,7 @@ def pull_setups_out_of_loop(loop_op: scf.ForOp) -> None:
             continue
 
         # create a new op
+        assert op.in_state is not None  # firsts only holds setups with an in_state
         loop_invariant_setups = accfg.SetupOp(
             {key: acc_fields_to_values[key] for key in loop_invariant_options},
             op.accelerator,

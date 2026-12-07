@@ -158,7 +158,7 @@ int main() {
     write_csr(0x90D, 4); // C spatial stride: 4 bytes
 
     write_csr(0x90E, 0); // ALU select: addition
-    write_csr(0x90F, 0);   // Shift: unused by add
+    write_csr(0x90F, 0); // Shift: unused by add
     write_csr(0x910, 1); // Mode: readWrite (but no reduction since stride != 0)
     write_csr(0x911, 0x1); // Spatial dim mask: bit 0 enables dim 0
     write_csr(0x912, 4);   // Output bytes per element: 4 = INT32

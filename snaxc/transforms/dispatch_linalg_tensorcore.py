@@ -60,6 +60,4 @@ class DispatchLinalgTensorCore(ModulePass):
         assert isinstance(ctx, AccContext)
         if not any(isinstance(a, TensorCore) for a in ctx.system.iter_accelerators()):
             return
-        PatternRewriteWalker(
-            DispatchLinalgTensorCorePattern(), apply_recursively=False
-        ).rewrite_module(op)
+        PatternRewriteWalker(DispatchLinalgTensorCorePattern(), apply_recursively=False).rewrite_module(op)
