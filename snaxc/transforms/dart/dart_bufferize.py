@@ -79,7 +79,7 @@ class BufferizeStreamingRegion(RewritePattern):
             new_results += to_tensor_op.results
 
         # replace the old operation
-        rewriter.replace_op(
+        rewriter.replace(
             op,
             (new_op,) + tuple(memref_to_tensors.values()),
             new_results,

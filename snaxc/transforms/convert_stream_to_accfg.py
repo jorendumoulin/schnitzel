@@ -79,7 +79,7 @@ class ConvertStreamToAccfgPattern(RewritePattern):
         setup_op = SetupOp(setup_vals, accelerator.name)
 
         c1 = ConstantOp.from_int_and_width(1, 32)
-        rewriter.replace_op(
+        rewriter.replace(
             op,
             (
                 *ops_to_add,

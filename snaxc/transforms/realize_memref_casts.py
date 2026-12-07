@@ -124,7 +124,7 @@ class DeleteUnusedLayoutCasts(RewritePattern):
     def match_and_rewrite(self, op: MemorySpaceCastOp | LayoutCast, rewriter: PatternRewriter):
         if not op.dest.uses:
             # if the cast is not used anymore, we can remove it
-            rewriter.erase_op(op)
+            rewriter.erase(op)
             return
 
 
@@ -150,7 +150,7 @@ class UpdateMemrefLayoutCasts(RewritePattern):
                 op.dest.type.memory_space,
             ),
         )
-        rewriter.replace_op(op, new_cast)
+        rewriter.replace(op, new_cast)
 
 
 class ApplyLayoutCastSubviewGlobal(RewritePattern):
@@ -273,10 +273,10 @@ class ApplyLayoutCastSubviewGlobal(RewritePattern):
         assert replaced is None
 
         # delete old global op
-        rewriter.erase_op(global_op)
+        rewriter.erase(global_op)
 
         # replace old global get op with new one
-        rewriter.replace_op(const_source, new_global_get_op)
+        rewriter.replace(const_source, new_global_get_op)
 
         # the subview now directly generates the correct layout
         subview_type = subview.result.type
@@ -294,7 +294,7 @@ class ApplyLayoutCastSubviewGlobal(RewritePattern):
             new_result_type,
         )
 
-        rewriter.replace_op(subview, new_subview)
+        rewriter.replace(subview, new_subview)
 
 
 class ApplyLayoutCastArithConstant(RewritePattern):
@@ -321,11 +321,11 @@ class ApplyLayoutCastArithConstant(RewritePattern):
             # failed to transform
             return
         new_constant_op = arith.ConstantOp(new_constant, new_constant.type)
-        rewriter.replace_op(const_source, new_constant_op)
+        rewriter.replace(const_source, new_constant_op)
 
         # layout cast becomes unnecessary
         op.dest.replace_all_uses_with(op.source)
-        rewriter.erase_op(op)
+        rewriter.erase(op)
 
 
 class ApplyLayoutCastMemrefAlloc(RewritePattern):
@@ -360,11 +360,11 @@ class ApplyLayoutCastMemrefAlloc(RewritePattern):
             op.dest.type.layout,
             alloc_op.memref.type.memory_space,
         )
-        rewriter.replace_op(alloc_op, new_alloc_op)
+        rewriter.replace(alloc_op, new_alloc_op)
 
         # layout cast becomes unnecessary
         op.dest.replace_all_uses_with(op.source)
-        rewriter.erase_op(op)
+        rewriter.erase(op)
 
 
 def _reads_only(value: SSAValue) -> bool:
@@ -497,14 +497,14 @@ class ApplyLayoutCastMemrefGlobal(RewritePattern):
         assert replaced is None
 
         # delete old global op
-        rewriter.erase_op(global_op)
+        rewriter.erase(global_op)
 
         # replace old global get op with new one
-        rewriter.replace_op(const_source, new_global_get_op)
+        rewriter.replace(const_source, new_global_get_op)
 
         # layout cast becomes unnecessary
         op.dest.replace_all_uses_with(op.source)
-        rewriter.erase_op(op)
+        rewriter.erase(op)
 
 
 class RealizeMemrefCasts(RewritePattern):
@@ -547,7 +547,7 @@ class RealizeMemrefCasts(RewritePattern):
         if source_type == dest_type:
             # canonicalize away unnecessary cast
             op.dest.replace_all_uses_with(op.source)
-            rewriter.erase_op(op)
+            rewriter.erase(op)
             return
 
         # create allocation
@@ -559,7 +559,7 @@ class RealizeMemrefCasts(RewritePattern):
             if shapes[i] == builtin.DYNAMIC_INDEX:
                 ## create dim op
                 index = arith.ConstantOp.from_int_and_width(i, builtin.IndexType())
-                dim_op = memref.DimOp.from_source_and_index(source_op.source, index.result)
+                dim_op = memref.DimOp(source_op.source, index.result)
                 ops_to_add.extend([index, dim_op])
                 dyn_operands.append(dim_op)
 
@@ -598,7 +598,7 @@ class RealizeMemrefCasts(RewritePattern):
             if is_input:
                 # insert copy op
                 copy_op = memref.CopyOp(source_op.source, op.dest)
-                rewriter.insert_op(copy_op, InsertPoint.before(use_op))
+                rewriter.insert(copy_op, InsertPoint.before(use_op))
                 break
 
         # insert "copy from" for last use as output
@@ -620,11 +620,11 @@ class RealizeMemrefCasts(RewritePattern):
             if is_output:
                 # insert copy op
                 copy_op = memref.CopyOp(op.dest, source_op.source)
-                rewriter.insert_op(copy_op, InsertPoint.after(use_op))
+                rewriter.insert(copy_op, InsertPoint.after(use_op))
                 break
 
         # insert all ops
-        rewriter.replace_op(op, ops_to_add)
+        rewriter.replace(op, ops_to_add)
 
 
 class RealizeMemrefCastsPass(ModulePass):

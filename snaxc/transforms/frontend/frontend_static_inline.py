@@ -77,11 +77,11 @@ class StaticInlinePass(ModulePass):
             region=func_region,
         )
 
-        rewriter.insert_op(main_func, InsertPoint.at_end(op.body.block))
+        rewriter.insert(main_func, InsertPoint.at_end(op.body.block))
 
         # Let MLIR do the inlining:
         self.mlir_inliner_pass.apply(ctx, op)
 
         # And drop the function with dynamic arguments:
         assert isinstance(func_op := op.body.block.first_op, func.FuncOp)
-        rewriter.erase_op(func_op)
+        rewriter.erase(func_op)

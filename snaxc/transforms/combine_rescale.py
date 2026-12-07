@@ -73,8 +73,8 @@ class TosaCombineRescaleRewriter(RewritePattern):
                 )
 
                 # Replace the old ops with the new combined op
-                rewriter.replace_op(rescale_op, [input_zp, output_zp, multiplier, shift, new_rescale_op])
-                rewriter.erase_op(prev_rescale_op)
+                rewriter.replace(rescale_op, [input_zp, output_zp, multiplier, shift, new_rescale_op])
+                rewriter.erase(prev_rescale_op)
 
 
 @dataclass(frozen=True)

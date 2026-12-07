@@ -22,7 +22,7 @@
 // CHECK-NEXT:     "dart.operation"(%arg0, %arg0, %0) <{accelerator = "snax_gemmx_stream", operandSegmentSizes = array<i32: 2, 1>, patterns = [affine_map<(d0, d1, d2) -> (d0, d2)>, affine_map<(d0, d1, d2) -> (d2, d1)>, affine_map<(d0, d1, d2) -> (d0, d2)>]}> ({
 // CHECK-NEXT:     ^bb0(%arg1: !dart.stream<i8>, %arg2: !dart.stream<i8>, %arg3: !dart.stream<i32>):
 // CHECK-NEXT:       %1 = "dart.generic"(%arg1, %arg2) ({
-// CHECK-NEXT:       ^bb1(%arg4: i8, %arg5: i8):
+// CHECK-NEXT:       ^bb0(%arg4: i8, %arg5: i8):
 // CHECK-NEXT:         %2 = "test.op"(%arg4, %arg5) : (i8, i8) -> i32
 // CHECK-NEXT:         dart.yield %2 : i32
 // CHECK-NEXT:       }) : (!dart.stream<i8>, !dart.stream<i8>) -> !dart.stream<i32>

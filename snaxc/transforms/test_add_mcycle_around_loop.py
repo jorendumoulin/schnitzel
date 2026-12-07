@@ -21,8 +21,8 @@ class InsertMcycleForLoop(RewritePattern):
     def match_and_rewrite(self, op: func.FuncOp, rewriter: PatternRewriter):
         for opy in op.body.block.ops:
             if isinstance(opy, scf.ForOp):
-                rewriter.insert_op(snax.MCycleOp(), InsertPoint.before(opy))
-                rewriter.insert_op(snax.MCycleOp(), InsertPoint.after(opy))
+                rewriter.insert(snax.MCycleOp(), InsertPoint.before(opy))
+                rewriter.insert(snax.MCycleOp(), InsertPoint.after(opy))
 
 
 class AddMcycleAroundLoopPass(ModulePass):

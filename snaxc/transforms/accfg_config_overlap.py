@@ -1,6 +1,6 @@
 from xdsl.context import Context
 from xdsl.dialects import arith, builtin, scf
-from xdsl.ir import Block, BlockArgument, IRUses, Operation
+from xdsl.ir import Block, BlockArgument, IRUses, Operation, SSAValue
 from xdsl.passes import ModulePass
 from xdsl.pattern_rewriter import (
     GreedyRewritePatternApplier,
@@ -178,7 +178,7 @@ class LoopLevelSetupAwaitOverlapPattern(RewritePattern):
 
         # 3. We insert a copy of the setup af the end of the loop, replacing dependencies with the next iterations
         #    variables (which we get from the yield / by adding %step to %i)
-        rewriter.insert_op(
+        rewriter.insert(
             next_i := arith.AddiOp(for_op.body.block.args[0], for_op.step),
             InsertPoint.before(yield_op),
         )
@@ -212,5 +212,5 @@ class AccfgConfigOverlapPass(ModulePass):
         ).rewrite_module(op)
 
 
-def get_ops_from_uses(uses: IRUses) -> tuple[Operation, ...]:
+def get_ops_from_uses(uses: IRUses[SSAValue]) -> tuple[Operation, ...]:
     return tuple(set(use.operation for use in uses))

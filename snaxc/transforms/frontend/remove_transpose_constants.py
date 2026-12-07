@@ -61,11 +61,11 @@ class RemoveTransposeConstants(RewritePattern):
         new_const_op = arith.ConstantOp(transposed_dense_attr, op.outputs[0].type)
 
         # insert new const operation
-        rewriter.insert_op(new_const_op, InsertPoint.before(const_op))
+        rewriter.insert(new_const_op, InsertPoint.before(const_op))
 
         # replace uses of transform with new const op
         op.results[0].replace_all_uses_with(new_const_op.results[0])
 
         # delete const op and linalg op
-        rewriter.erase_op(op)
-        rewriter.erase_op(const_op)
+        rewriter.erase(op)
+        rewriter.erase(const_op)

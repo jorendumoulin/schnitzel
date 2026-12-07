@@ -104,7 +104,7 @@ class LoopHoistPureOperations(RewritePattern):
             assert for_op is not None
             main_op.detach()
 
-            rewriter.insert_op(main_op, InsertPoint.before(for_op))
+            rewriter.insert(main_op, InsertPoint.before(for_op))
 
 
 class MoveMemrefDims(RewritePattern):
@@ -263,7 +263,7 @@ class MoveMemrefDims(RewritePattern):
             index = index_constant.value.value.data
             if isinstance(memref_op, Block):
                 # This happens when the dim is called on an input argument
-                return memref.DimOp.from_source_and_index(memref_ssa, index_constant)
+                return memref.DimOp(memref_ssa, index_constant)
             if isinstance(memref_op, memref.SubviewOp):
                 subview_size = get_subview_dim(memref_op, index)
                 if isinstance(subview_size, int):
@@ -294,7 +294,7 @@ class MoveMemrefDims(RewritePattern):
 
             assert for_op is not None
             if new_dim_op.parent_op() is None:
-                rewriter.insert_op(new_dim_op, InsertPoint.before(for_op))
+                rewriter.insert(new_dim_op, InsertPoint.before(for_op))
             if new_dim_op is not dim_op:
                 dim_op.detach()
                 dim_op.erase(safe_erase=True)

@@ -112,7 +112,7 @@ class FuseElementwisePattern(RewritePattern):
         for o in op.body.block.ops:
             # make copies of generic ops from producer region
             if isinstance(o, dart.GenericOp):
-                rewriter.insert_op(
+                rewriter.insert(
                     producer_generic := dart.GenericOp(
                         inputs=tuple(
                             streaming_region_op.body.block.args[i.index]
@@ -140,7 +140,7 @@ class FuseElementwisePattern(RewritePattern):
         for o in user_op.body.block.ops:
             # make copies of generic ops from consumer region
             if isinstance(o, dart.GenericOp):
-                rewriter.insert_op(
+                rewriter.insert(
                     consumer_generic := dart.GenericOp(
                         inputs=tuple(
                             producer_generic.results[0]
@@ -157,7 +157,7 @@ class FuseElementwisePattern(RewritePattern):
                 )
             elif isinstance(o, dart.YieldOp):
                 assert consumer_generic
-                rewriter.insert_op(
+                rewriter.insert(
                     dart.YieldOp(consumer_generic.results[0]),
                     InsertPoint.at_end(streaming_region_op.body.block),
                 )
@@ -165,8 +165,8 @@ class FuseElementwisePattern(RewritePattern):
             else:
                 raise RuntimeError("Can only fuse with generic bodies")
 
-        rewriter.replace_op(user_op, streaming_region_op)
-        rewriter.erase_op(op)
+        rewriter.replace(user_op, streaming_region_op)
+        rewriter.erase(op)
 
 
 @dataclass(frozen=True)

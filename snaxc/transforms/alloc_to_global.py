@@ -81,12 +81,12 @@ class AllocToGlobal(RewritePattern):
             user_op.operation for user_op in op.results[0].uses if isinstance(user_op.operation, memref.DeallocOp)
         ]
         for dealloc in deallocs:
-            rewriter.erase_op(dealloc)
+            rewriter.erase(dealloc)
 
         # replace op by get global
         memref_get = memref.GetGlobalOp(global_sym_name, op.results[0].type)
 
-        rewriter.replace_op(op, memref_get)
+        rewriter.replace(op, memref_get)
 
 
 @dataclass(frozen=True)

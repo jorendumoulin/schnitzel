@@ -45,8 +45,8 @@ class LowerAccfgSetupLaunchToCsr(RewritePattern):
         sorted_ops: list[Operation] = []
         for key in sorted(ops):
             sorted_ops.extend(ops[key])
-        rewriter.insert_op(sorted_ops, InsertPoint.before(op))
-        rewriter.erase_op(op)
+        rewriter.insert(sorted_ops, InsertPoint.before(op))
+        rewriter.erase(op)
 
 
 @dataclass
@@ -64,7 +64,7 @@ class LowerAccfgAwaitToCsr(RewritePattern):
         addr = accelerator.barrier_address()
         c0 = ConstantOp.from_int_and_width(0, 32)
         poll_op = InlineAsmOp(f"csrr x0, {addr:#x}", "", [], has_side_effects=True)
-        rewriter.replace_op(op, (c0, poll_op), safe_erase=False)
+        rewriter.replace(op, (c0, poll_op), safe_erase=False)
 
 
 class DeleteAllStates(RewritePattern):
@@ -99,7 +99,7 @@ class DeleteAllStates(RewritePattern):
                 regions=[reg.clone() for reg in op.regions],
             )
             # replace the op
-            rewriter.replace_op(op, new_op, safe_erase=False)
+            rewriter.replace(op, new_op, safe_erase=False)
             op = new_op
 
         # then we check if any of the results are of the offending type
@@ -129,7 +129,7 @@ class DeleteAllStates(RewritePattern):
                 (None if isinstance(res.type, accfg.StateType) else new_ops_results.pop(0)) for res in op.results
             ]
             # and then we replace the offending operation
-            rewriter.replace_op(op, new_op, new_results=replace_results_by, safe_erase=False)
+            rewriter.replace(op, new_op, new_results=replace_results_by, safe_erase=False)
 
         # also clean up all block arguments
         for region in op.regions:
@@ -146,7 +146,7 @@ class RemoveAcceleratorOps(RewritePattern):
 
     @op_type_rewrite_pattern
     def match_and_rewrite(self, op: accfg.AcceleratorOp, rewriter: PatternRewriter, /):
-        rewriter.erase_op(op)
+        rewriter.erase(op)
 
 
 class ConvertAccfgToCsrPass(ModulePass):

@@ -79,7 +79,7 @@ class InsertResetsForDanglingStatesPattern(RewritePattern):
                     vals.append(use.operation.token)
 
         for point in get_insertion_points_where_val_dangles(vals):
-            rewriter.insert_op(
+            rewriter.insert(
                 accfg.ResetOp(val),
                 point,
             )

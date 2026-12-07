@@ -82,7 +82,7 @@ class PromoteScalarOperandsPattern(RewritePattern):
             replacements.append((i, value))
         if not replacements:
             return
-        rewriter.insert_op(new_ops, InsertPoint.before(op))
+        rewriter.insert(new_ops, InsertPoint.before(op))
         for i, value in replacements:
             # op.operands is laid out as [inputs..., outputs...]; ins live at [0, input_count).
             op.operands[i] = value

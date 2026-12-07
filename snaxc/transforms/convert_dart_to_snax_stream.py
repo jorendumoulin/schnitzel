@@ -165,7 +165,7 @@ class ConvertStreamToSnaxStreamPattern(RewritePattern):
         )
         carry(op, new_op)
 
-        rewriter.replace_op(op, new_op, new_op.results)
+        rewriter.replace(op, new_op, new_op.results)
 
 
 @dataclass(frozen=True)

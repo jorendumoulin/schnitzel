@@ -181,10 +181,10 @@ class SNAXCMain(CommandLineTool):
 
         assert isinstance(self.ctx, AccContext), "Context must be an AccContext instance"
 
-        def callback(previous_pass: ModulePass, module: ModuleOp, next_pass: ModulePass) -> None:
+        def callback(previous_pass: ModulePass | None, module: ModuleOp, next_pass: ModulePass | None) -> None:
             module.verify()
             if self.args.print_between_passes:
-                print(f"// IR after {previous_pass.name}:")
+                print(f"// IR after {previous_pass.name if previous_pass else 'input'}:")
                 printer = Printer(stream=sys.stdout)
                 printer.print_op(module)
                 print("\n\n\n")

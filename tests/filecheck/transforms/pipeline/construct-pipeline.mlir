@@ -34,17 +34,17 @@ scf.for %i = %lb to %ub step %step {
 // CHECK-NEXT:       pipeline.yield
 // CHECK-NEXT:     }
 // CHECK-NEXT:     pipeline.stage 0 ins(%0 : memref<1x2xi8>) outs(%1 : memref<1x2xi8>) {
-// CHECK-NEXT:     ^bb1(%4: memref<1x2xi8>, %5: memref<1x2xi8>):
+// CHECK-NEXT:     ^bb0(%4: memref<1x2xi8>, %5: memref<1x2xi8>):
 // CHECK-NEXT:       "memref.copy"(%4, %5) : (memref<1x2xi8>, memref<1x2xi8>) -> ()
 // CHECK-NEXT:     }
 // CHECK-NEXT:     pipeline.stage 1 ins(%1 : memref<1x2xi8>) outs(%2 : memref<1x2xi8>) {
-// CHECK-NEXT:     ^bb2(%6: memref<1x2xi8>, %7: memref<1x2xi8>):
+// CHECK-NEXT:     ^bb0(%6: memref<1x2xi8>, %7: memref<1x2xi8>):
 // CHECK-NEXT:       "dart.operation"(%6, %7) <{patterns = [], operandSegmentSizes = array<i32: 1, 1>}> ({
 // CHECK-NEXT:         dart.yield
 // CHECK-NEXT:       }) : (memref<1x2xi8>, memref<1x2xi8>) -> ()
 // CHECK-NEXT:     }
 // CHECK-NEXT:     pipeline.stage 2 ins(%2 : memref<1x2xi8>) outs(%3 : memref<1x2xi8>) {
-// CHECK-NEXT:     ^bb3(%8: memref<1x2xi8>, %9: memref<1x2xi8>):
+// CHECK-NEXT:     ^bb0(%8: memref<1x2xi8>, %9: memref<1x2xi8>):
 // CHECK-NEXT:       "memref.copy"(%8, %9) : (memref<1x2xi8>, memref<1x2xi8>) -> ()
 // CHECK-NEXT:     }
 // CHECK-NEXT:   }

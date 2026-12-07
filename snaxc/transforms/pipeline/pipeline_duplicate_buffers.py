@@ -52,7 +52,7 @@ class PipelineDuplicateBuffers(RewritePattern):
                 index=op.index,
                 body=rewriter.move_region_contents_to_new_regions(op.body),
             )
-            rewriter.replace_op(op, new_stage)
+            rewriter.replace(op, new_stage)
             return
 
         in_uses = [
@@ -80,8 +80,8 @@ class PipelineDuplicateBuffers(RewritePattern):
             )
             assert isinstance(yield_op := new_index.body.block.last_op, YieldOp)
             new_yield = YieldOp(*yield_op.operands, buffer)
-            rewriter.replace_op(yield_op, new_yield)
-            rewriter.replace_op(index_op, new_index, new_results=new_index.results[:-1])
+            rewriter.replace(yield_op, new_yield)
+            rewriter.replace(index_op, new_index, new_results=new_index.results[:-1])
 
             # replace all uses of the buffer with the result from the index op
             for use in (*in_uses, *out_uses):
@@ -110,7 +110,7 @@ class PipelineDuplicateBuffers(RewritePattern):
         # first, we duplicate the buffer:
         buffers = [buffer.op]
         buffers.append(buffer.op.clone())
-        rewriter.insert_op(buffers[1], InsertPoint.after(buffer.op))
+        rewriter.insert(buffers[1], InsertPoint.after(buffer.op))
 
         # then, we add them to the index op:
         new_index = IndexOp(
@@ -128,8 +128,8 @@ class PipelineDuplicateBuffers(RewritePattern):
         selection_index = arith.CmpiOp(cst_0, rem, "eq")
         selection = arith.SelectOp(selection_index, buffers[0], buffers[1])
         new_yield = YieldOp(*yield_op.operands, selection)
-        rewriter.replace_op(yield_op, [cst_2, cst_0, rem, selection_index, selection, new_yield])
-        rewriter.replace_op(index_op, new_index, new_results=new_index.results[:-1])
+        rewriter.replace(yield_op, [cst_2, cst_0, rem, selection_index, selection, new_yield])
+        rewriter.replace(index_op, new_index, new_results=new_index.results[:-1])
 
         # replace all uses of the buffer with the result from the index op
         for use in (*in_uses, *out_uses):

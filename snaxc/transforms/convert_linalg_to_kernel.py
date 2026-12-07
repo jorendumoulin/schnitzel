@@ -61,10 +61,10 @@ class ParseLinalgBody(RewritePattern):
                 # modify linalg body
                 # delete all previous ops:
                 while linalg_op.body.block.last_op:
-                    rewriter.erase_op(linalg_op.body.block.last_op)
+                    rewriter.erase(linalg_op.body.block.last_op)
 
                 # insert new kernel op kernel in body
-                rewriter.insert_op(
+                rewriter.insert(
                     (kernel_op, LinalgYieldOp(kernel_op)),
                     InsertPoint.at_end(linalg_op.body.block),
                 )

@@ -26,8 +26,8 @@ class ConvertMCycleToLLVM(RewritePattern):
                 has_side_effects=True,
             ),
         )
-        rewriter.insert_op(riscv_mcycle)
-        rewriter.erase_op(mcycle_op)
+        rewriter.insert(riscv_mcycle)
+        rewriter.erase(mcycle_op)
 
 
 class SNAXLowerMCycle(ModulePass):

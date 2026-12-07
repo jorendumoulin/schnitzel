@@ -139,7 +139,7 @@ class ScopedSetupWithInputs:
     inputs: tuple[Operation, ...]
 
     def insert_at_position(self, rewriter: PatternRewriter, point: InsertPoint):
-        rewriter.insert_op((*self.inputs, self.setup), point)
+        rewriter.insert((*self.inputs, self.setup), point)
 
     def copy_with_new_dependent_vals(
         self: ScopedSetupWithInputs, new_dependent_vars: tuple[SSAValue, ...]
@@ -168,7 +168,7 @@ class ScopedSetupWithInputs:
         Erase the setup op, keeping the inputs in place (they can be erased by cse)
         """
         self.setup.out_state.replace_all_uses_with(replacement_state)
-        rewriter.erase_op(self.setup)
+        rewriter.erase(self.setup)
 
     def lazy_move_up(self, scope: Block, pt: InsertPoint, rewriter: PatternRewriter):
         """
@@ -225,4 +225,4 @@ class ScopedSetupWithInputs:
             if idx <= insertion_point_position:
                 continue
             op.detach()
-            rewriter.insert_op(op, pt)
+            rewriter.insert(op, pt)

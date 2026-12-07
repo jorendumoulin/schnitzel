@@ -33,7 +33,7 @@ class LowerRescale(RewritePattern):
         mult = ConstantOp.from_int_and_width(int(op.multiplier.get_values()[0]), builtin.IntegerType(64))
         min = ConstantOp.from_int_and_width(op.min_int.value.data, builtin.IntegerType(32))
         max = ConstantOp.from_int_and_width(op.max_int.value.data, builtin.IntegerType(32))
-        rewriter.insert_op([zp_in, zp_out, shift, mult, min, max], InsertPoint.before(linalg_op))
+        rewriter.insert([zp_in, zp_out, shift, mult, min, max], InsertPoint.before(linalg_op))
 
         # create body ops:
         with_zp_in = SubiOp(op.input, zp_in)
@@ -45,7 +45,7 @@ class LowerRescale(RewritePattern):
         clamped_max = MinSIOp(with_zp_out, max)
         clamped_min = MaxSIOp(clamped_max, min)
         trunced_final = TruncIOp(clamped_min, builtin.i8)
-        rewriter.replace_op(
+        rewriter.replace(
             op, [with_zp_in, extended, multed, shifted, trunced, with_zp_out, clamped_max, clamped_min, trunced_final]
         )
 
@@ -68,7 +68,7 @@ class LowerLinalgBody(RewritePattern):
             return
 
         # replace linalg op
-        rewriter.replace_op(
+        rewriter.replace(
             linalg_op,
             LinalgGenericOp(
                 linalg_op.inputs,

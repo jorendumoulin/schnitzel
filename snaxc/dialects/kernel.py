@@ -206,7 +206,7 @@ class RescaleOp(KernelOp):
         if isinstance(min_int, int):
             min_int = IntegerAttr(min_int, i32)
         if isinstance(double_round, bool):
-            double_round = IntegerAttr(1 if double_round else 0, 1)
+            double_round = IntegerAttr.from_bool(double_round)
         super().__init__(
             operands=[input],
             result_types=[result_type],

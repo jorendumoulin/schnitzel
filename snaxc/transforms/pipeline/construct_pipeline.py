@@ -130,7 +130,7 @@ class ConstructPipeline(RewritePattern):
         index_op.input.replace_uses_with_if(index_op.body.block.args[0], lambda use: use.operation in index_ops)
 
         # insert index op
-        rewriter.insert_op(index_op, InsertPoint.at_end(pipeline_op.body.block))
+        rewriter.insert(index_op, InsertPoint.at_end(pipeline_op.body.block))
 
         # create stages
         for i, stage in enumerate(stages):
@@ -172,14 +172,14 @@ class ConstructPipeline(RewritePattern):
                 body=Region(stage_block),
             )
 
-            rewriter.insert_op(stage_op, InsertPoint.at_end(pipeline_op.body.block))
+            rewriter.insert(stage_op, InsertPoint.at_end(pipeline_op.body.block))
 
         # insert pipeline op
-        rewriter.insert_op(pipeline_op, InsertPoint.at_start(op.body.block))
+        rewriter.insert(pipeline_op, InsertPoint.at_start(op.body.block))
 
         # remove the remaining cluster syncs
         for cluster_sync in cluster_sync_ops:
-            rewriter.erase_op(cluster_sync)
+            rewriter.erase(cluster_sync)
 
 
 class ConstructPipelinePass(ModulePass):

@@ -47,8 +47,8 @@ class InsertDebugStatements(RewritePattern):
 
         debug_before = debug.DebugLinalgOp(input1, input2, op.outputs[0], kernel_name, "before", level)
         debug_after = debug.DebugLinalgOp(input1, input2, op.outputs[0], kernel_name, "after", level)
-        rewriter.insert_op(debug_before, InsertPoint.before(op))
-        rewriter.insert_op(debug_after, InsertPoint.after(op))
+        rewriter.insert(debug_before, InsertPoint.before(op))
+        rewriter.insert(debug_after, InsertPoint.after(op))
 
 
 @dataclass(frozen=True)
@@ -78,8 +78,8 @@ class InsertDebugStatementsDart(RewritePattern):
 
         debug_before = debug.DebugLinalgOp(input1, input2, op.outputs[0], kernel_name, "before", level)
         debug_after = debug.DebugLinalgOp(input1, input2, op.outputs[0], kernel_name, "after", level)
-        rewriter.insert_op(debug_before, InsertPoint.before(op))
-        rewriter.insert_op(debug_after, InsertPoint.after(op))
+        rewriter.insert(debug_before, InsertPoint.before(op))
+        rewriter.insert(debug_after, InsertPoint.after(op))
 
 
 class InsertDebugPass(ModulePass):

@@ -25,7 +25,7 @@ bender = ">=0.28.2,<0.29"
 
 [pypi-dependencies]
 schnitzel = { path = ".", editable = true }
-xdsl = { git = "https://github.com/xdslproject/xdsl.git", rev = "ecadbd83e0ff67247ef7eb7abae6dcf036cec5ff" }
+xdsl = { git = "https://github.com/xdslproject/xdsl.git", rev = "8faf4f5048ccf7dd454fecb58d3f0d379c54ec5b" }
 minimalloc = { git = "https://github.com/jorendumoulin/minimalloc.git", rev = "917a2ddf8ea0f48c7c77145d57c21d7c5dd20ef2" }
 filecheck = ">=1.0.3, <2"
 pyyaml = ">=6.0.3, <7"
