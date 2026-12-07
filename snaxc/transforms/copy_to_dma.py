@@ -229,9 +229,7 @@ class CopyToDmaPattern(RewritePattern):
         tcdm_layout = tcdm_op.type.layout
 
         # construct tiled strided layouts with equal tile size
-        if not isinstance(tcdm_layout, TiledStridedLayoutAttr) and not isinstance(
-            axi_layout, TiledStridedLayoutAttr
-        ):
+        if not isinstance(tcdm_layout, TiledStridedLayoutAttr) and not isinstance(axi_layout, TiledStridedLayoutAttr):
             assert isa(tcdm_strides := tcdm_op.type.get_strides(), Sequence[int])
             assert isa(axi_strides := axi_op.type.get_strides(), Sequence[int])
             bounds: list[list[int | None]] = [[extent] for extent in tcdm_op.type.get_shape()]
@@ -344,7 +342,8 @@ def matching_dims(left_strides: list[Stride], right_strides: list[Stride]) -> li
         # figure out the lowest bound
         left_bound, right_bound = cast(int, left.bound), cast(int, right.bound)
         bound = min(left_bound, right_bound)
-        assert left_bound % bound == 0 and right_bound % bound == 0
+        assert left_bound % bound == 0
+        assert right_bound % bound == 0
 
         # append axis to the result
         result.append((Stride(left.step, bound), Stride(right.step, bound)))
@@ -355,7 +354,8 @@ def matching_dims(left_strides: list[Stride], right_strides: list[Stride]) -> li
         if right_bound > bound:
             right_strides.append(Stride(cast(int, right.step) * bound, right_bound // bound))
 
-    assert not left_strides and not right_strides
+    assert not left_strides
+    assert not right_strides
     result.reverse()
     return result
 

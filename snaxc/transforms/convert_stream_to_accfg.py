@@ -37,8 +37,7 @@ class ConvertStreamToAccfgPattern(RewritePattern):
         # may have more streamer ports than the operation has operands.
         order = accelerator.streamer_operand_order(len(operands))
         assert len(order) == len(tuple(accelerator.streamers)), (
-            f"{accelerator.name} maps {len(order)} operands onto "
-            f"{len(tuple(accelerator.streamers))} streamers"
+            f"{accelerator.name} maps {len(order)} operands onto {len(tuple(accelerator.streamers))} streamers"
         )
         for index, streamer in zip(order, accelerator.streamers, strict=True):
             operand, pattern = operands[index], patterns[index]

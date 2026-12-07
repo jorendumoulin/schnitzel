@@ -10,7 +10,6 @@ from xdsl.pattern_rewriter import (
     op_type_rewrite_pattern,
 )
 from xdsl.traits import SymbolTable
-
 from xdsl.utils.hints import isa
 
 
@@ -73,7 +72,7 @@ class AllocToGlobal(RewritePattern):
             initial_value=builtin.DenseIntOrFPElementsAttr.from_list(
                 builtin.TensorType(memref_type.element_type, memref_type.get_shape()), [77]
             ),
-            alignment=op.alignment,
+            alignment=op.alignment.value.data if op.alignment is not None else None,
         )
         SymbolTable.insert_or_update(module_op, memref_global)
 

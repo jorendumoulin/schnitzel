@@ -129,6 +129,7 @@ class Alu(TemplatedAccelerator):
         matched = recorded(op)
         packed = matched is not None and matched.select == REQUANT_I8
         out = len(patterns) - 1
+        beats_per_write = 1  # beats folded into one write; only packed output folds any
         if packed:
             beat = self.lanes  # bytes of one beat of packed output
             beats_per_write = self.write_bytes // beat
@@ -142,7 +143,7 @@ class Alu(TemplatedAccelerator):
                 )
             temporal = [i for i in temporal if i != inner[0]] + [inner[0]]
 
-        result = []
+        result: list[StridePattern] = []
         for o, generic in enumerate(patterns):
             ub = [bounds[i] for i in temporal]  # outermost -> innermost
             ts = [strides[o][i] for i in temporal]

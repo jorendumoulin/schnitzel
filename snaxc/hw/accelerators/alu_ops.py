@@ -19,6 +19,7 @@ or the hardware quietly computes something else.
 from dataclasses import dataclass
 
 from xdsl.dialects import arith
+from xdsl.dialects.builtin import IntegerAttr
 from xdsl.dialects.linalg.ops import YieldOp as LinalgYieldOp
 from xdsl.ir import Block, Operation, SSAValue
 
@@ -59,12 +60,17 @@ def _const(value: SSAValue) -> int | None:
     return None
 
 
+def _producer(value: SSAValue) -> Operation | None:
+    """The op that defines a value, or None for a block argument."""
+    owner = value.owner
+    return owner if isinstance(owner, Operation) else None
+
+
 def _yielded(block: Block) -> Operation | None:
     term = block.last_op
     if not isinstance(term, LinalgYieldOp) or len(term.operands) != 1:
         return None
-    owner = term.operands[0].owner
-    return owner if isinstance(owner, Operation) else None
+    return _producer(term.operands[0])
 
 
 def match_body(block: Block) -> AluOperation | None:
@@ -82,7 +88,7 @@ def match_body(block: Block) -> AluOperation | None:
     a = args[0] if n_in >= 1 else None
     b = args[1] if n_in >= 2 else None
 
-    def is_arg(value: SSAValue, arg) -> bool:
+    def is_arg(value: SSAValue, arg: SSAValue | None) -> bool:
         return arg is not None and value is arg
 
     # (a * b) >> shift -- the gate multiply, which rescales as it multiplies.
@@ -112,9 +118,7 @@ def match_body(block: Block) -> AluOperation | None:
     for cls, select in binary.items():
         if isinstance(result, cls):
             x, y = result.operands
-            if (is_arg(x, a) and is_arg(y, b)) or (
-                select in (ADD, MUL, XOR) and is_arg(x, b) and is_arg(y, a)
-            ):
+            if (is_arg(x, a) and is_arg(y, b)) or (select in (ADD, MUL, XOR) and is_arg(x, b) and is_arg(y, a)):
                 return AluOperation(select, 0, unary=False)
 
     return None
@@ -133,8 +137,6 @@ ALU_ATTRS = (ALU_OP_ATTR, ALU_SHIFT_ATTR)
 
 def record(op: Operation, matched: AluOperation) -> None:
     """Stamp a matched datapath operation onto the op that will be lowered."""
-    from xdsl.dialects.builtin import IntegerAttr
-
     op.attributes[ALU_OP_ATTR] = IntegerAttr(matched.select, 32)
     op.attributes[ALU_SHIFT_ATTR] = IntegerAttr(matched.shift, 32)
 
@@ -151,9 +153,11 @@ def recorded(op: Operation) -> AluOperation | None:
     """The datapath operation stamped on this op, if any."""
     if ALU_OP_ATTR not in op.attributes:
         return None
-    select = int(op.attributes[ALU_OP_ATTR].value.data)
+    select_attr = op.attributes[ALU_OP_ATTR]
+    assert isinstance(select_attr, IntegerAttr), f"{ALU_OP_ATTR} must be an integer"
+    select = select_attr.value.data
     shift_attr = op.attributes.get(ALU_SHIFT_ATTR)
-    shift = int(shift_attr.value.data) if shift_attr is not None else 0
+    shift = shift_attr.value.data if isinstance(shift_attr, IntegerAttr) else 0
     return AluOperation(select, shift, unary=select in (SILU, SHIFT_ROUND, REQUANT_I8))
 
 
@@ -164,19 +168,19 @@ def _clamp_bounds(result: Operation) -> tuple[Operation, int, int] | None:
         inner = result.operands[0].owner
         if hi is not None and isinstance(inner, arith.MaxSIOp):
             lo = _const(inner.operands[1])
-            if lo is not None:
-                return inner.operands[0].owner, lo, hi
+            if lo is not None and (x := _producer(inner.operands[0])) is not None:
+                return x, lo, hi
     if isinstance(result, arith.MaxSIOp):
         lo = _const(result.operands[1])
         inner = result.operands[0].owner
         if lo is not None and isinstance(inner, arith.MinSIOp):
             hi = _const(inner.operands[1])
-            if hi is not None:
-                return inner.operands[0].owner, lo, hi
+            if hi is not None and (x := _producer(inner.operands[0])) is not None:
+                return x, lo, hi
     return None
 
 
-def _match_requant(result: Operation, a) -> AluOperation | None:
+def _match_requant(result: Operation, a: SSAValue | None) -> AluOperation | None:
     """sat8(round(a >> shift)) -- op 7.
 
     Accepts a trailing truncation. Saturating to the INT8 range and then narrowing to i8 is
@@ -186,9 +190,10 @@ def _match_requant(result: Operation, a) -> AluOperation | None:
     the tensor array reading it wants it tiled.
     """
     if isinstance(result, arith.TruncIOp):
-        result = result.operands[0].owner
-        if not isinstance(result, Operation):
+        narrowed = _producer(result.operands[0])
+        if narrowed is None:
             return None
+        result = narrowed
     clamped = _clamp_bounds(result)
     if clamped is None:
         return None
@@ -200,10 +205,10 @@ def _match_requant(result: Operation, a) -> AluOperation | None:
     shift = _const(inner.operands[1])
     if shift is None:
         return None
-    rounded = inner.operands[0].owner
     # shift == 0 adds no rounding term, so the addend is absent entirely.
     if shift == 0:
-        return AluOperation(REQUANT_I8, 0, unary=True) if rounded is a.owner or _is(rounded, a) else None
+        return AluOperation(REQUANT_I8, 0, unary=True) if _is(inner.operands[0], a) else None
+    rounded = inner.operands[0].owner
     if not isinstance(rounded, arith.AddiOp):
         return None
     half = _const(rounded.operands[1])
@@ -212,11 +217,11 @@ def _match_requant(result: Operation, a) -> AluOperation | None:
     return AluOperation(REQUANT_I8, shift, unary=True) if _is(rounded.operands[0], a) else None
 
 
-def _is(value: SSAValue, arg) -> bool:
+def _is(value: SSAValue, arg: SSAValue | None) -> bool:
     return arg is not None and value is arg
 
 
-def _match_silu(result: Operation, a) -> AluOperation | None:
+def _match_silu(result: Operation, a: SSAValue | None) -> AluOperation | None:
     """x * clamp(x + 3, 0, 6) / 6 in fixed point -- op 4.
 
     The shift is recovered from the knee constant and then every other constant is checked
@@ -245,7 +250,7 @@ def _match_silu(result: Operation, a) -> AluOperation | None:
 
     # gate = clamp(a + 3<<shift, 0, 6<<shift), and the other multiplicand is a itself.
     x, y = prod.operands
-    gate_owner = y.owner if _is(x, a) else (x.owner if _is(y, a) else None)
+    gate_owner = _producer(y) if _is(x, a) else (_producer(x) if _is(y, a) else None)
     if gate_owner is None:
         return None
     clamped = _clamp_bounds(gate_owner)

@@ -31,13 +31,13 @@ from snaxc.transforms.copy_to_dma import CopyToDmaPass
 from snaxc.transforms.dart.convert_linalg_to_dart import ConvertLinalgToDart
 from snaxc.transforms.dart.dart_layout_resolution import DartLayoutResolutionPass
 from snaxc.transforms.dart.dart_scheduler import DartSchedulerPass
+from snaxc.transforms.dispatch_linalg_alu import DispatchLinalgAlu
+from snaxc.transforms.dispatch_linalg_tensorcore import DispatchLinalgTensorCore
 from snaxc.transforms.dispatch_regions import DispatchRegions
 from snaxc.transforms.frontend.frontend_transform import FrontendTransformPass
 from snaxc.transforms.frontend.preprocess_mlir import PreprocessPass
 from snaxc.transforms.insert_sync_barrier import InsertSyncBarrier
 from snaxc.transforms.memref_to_snax import MemrefToSNAX
-from snaxc.transforms.dispatch_linalg_alu import DispatchLinalgAlu
-from snaxc.transforms.dispatch_linalg_tensorcore import DispatchLinalgTensorCore
 from snaxc.transforms.pipeline.construct_pipeline import ConstructPipelinePass
 from snaxc.transforms.pipeline.pipeline_canonicalize_for import PipelineCanonicalizeFor
 from snaxc.transforms.pipeline.pipeline_duplicate_buffers import PipelineDuplicateBuffersPass

@@ -77,7 +77,7 @@ class AutoflowScheduler(RewritePattern):
             extra_checks=[
                 is_pure_output_stationary,
                 lambda t, s: is_memory_flexible_enough(t, s, element_sizes),
-                *(accelerator.schedule_checks(op) if isinstance(accelerator, TemplatedAccelerator) else ()),
+                *accelerator.schedule_checks(op),
             ],
         )
 
